@@ -25,6 +25,16 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
 
+      - name: Write local.properties (required by upstream build scripts)
+        run: |
+          cat > local.properties <<EOF
+          sdk.dir=$ANDROID_HOME
+          storeFile=/tmp/unused.keystore
+          keyAlias=unused
+          storePassword=unused
+          keyPassword=unused
+          EOF
+
       - name: Unit tests and assemble leanback debug APK
         run: |
           chmod +x gradlew
