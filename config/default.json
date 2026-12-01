@@ -486,7 +486,7 @@
   {
    "name": "默认直播",
    "type": 0,
-   "url": "https://raw.githubusercontent.com/ttbly/REPO_PLACEHOLDER/main/config/live.m3u",
+   "url": "https://raw.githubusercontent.com/ttbly/XingXiaTV/main/config/live.m3u",
    "epg": "https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/epg/epg.gz",
    "logo": "https://live.fanmingming.com/tv/{name}.png"
   }
