@@ -6,6 +6,7 @@ import androidx.media3.common.MediaMetadata;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.SiteApi;
 import com.fongmi.android.tv.api.config.VodConfig;
+import com.fongmi.android.tv.quality.QualityRecorder;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.History;
@@ -244,6 +245,7 @@ public class VodPlaybackController {
     }
 
     private void startPlayback(Result result, long startPositionMs, Episode episode) {
+        QualityRecorder.playStart(host.getVodKey(), state.hasFlags() ? state.getFlag().getFlag() : null);
         MediaMetadata metadata = publishPlaybackMetadata(episode);
         host.setPlaybackEnding(state.getHistory() == null ? 0 : state.getHistory().getEnding());
         host.startPlayback(result, state.isUseParse(), startPositionMs, metadata);
@@ -339,6 +341,7 @@ public class VodPlaybackController {
             Flag activated = state.getFlag();
             for (Flag item : items) mergeFlag(activated, item);
         } else {
+            QualityRecorder.sortFlags(host.getVodKey(), items);
             state.setFlags(items);
         }
         host.renderFlags(state.getFlags());

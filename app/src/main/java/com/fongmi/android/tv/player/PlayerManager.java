@@ -32,6 +32,7 @@ import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.danmaku.DanmakuConfig;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.quality.QualityRecorder;
 import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Danmaku;
@@ -1255,6 +1256,7 @@ public class PlayerManager implements ParseCallback {
         public void onPlaybackStateChanged(int state) {
             if (state == Player.STATE_READY || state == Player.STATE_ENDED) App.removeCallbacks(runnable);
             if (state == Player.STATE_READY) {
+                QualityRecorder.onReady();
                 refreshAttempted = false;
                 startPreloadIfReady();
             }
@@ -1306,7 +1308,10 @@ public class PlayerManager implements ParseCallback {
             switch (action) {
                 case REFRESH -> handleRefreshError(e);
                 case RECOVERED -> notifyDanmakuSourceChanged();
-                case FATAL -> callback.onError(engine.getErrorMessage(e));
+                case FATAL -> {
+                    QualityRecorder.onError();
+                    callback.onError(engine.getErrorMessage(e));
+                }
             }
         }
     };

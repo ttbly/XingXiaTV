@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.playback.vod;
 
 import com.fongmi.android.tv.api.config.VodConfig;
+import com.fongmi.android.tv.quality.QualityRecorder;
 import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Site;
@@ -90,7 +91,7 @@ class VodFallbackPolicy {
     private List<Site> getSearchableSites() {
         List<Site> sites = new ArrayList<>();
         for (Site site : VodConfig.get().getSites()) if (isPass(site)) sites.add(site);
-        return sites;
+        return QualityRecorder.orderSites(sites);
     }
 
     private boolean isPass(Site item) {
