@@ -39,6 +39,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:testMobileArm64_v8aDebugUnitTest --tests 'com.fongmi.android.tv.player.danmaku.*' --console=plain
+          ./gradlew :app:testLeanbackArm64_v8aDebugUnitTest --tests 'com.fongmi.android.tv.player.exo.hls.*' --console=plain
           ./gradlew :app:assembleLeanbackArm64_v8aDebug :app:assembleLeanbackArmeabi_v7aDebug --console=plain
 
       - name: Upload APKs

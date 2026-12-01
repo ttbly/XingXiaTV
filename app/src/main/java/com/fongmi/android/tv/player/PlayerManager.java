@@ -37,6 +37,7 @@ import com.fongmi.android.tv.bean.Danmaku;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Track;
+import com.fongmi.android.tv.quality.QualityRecorder;
 import com.fongmi.android.tv.impl.ParseCallback;
 import com.fongmi.android.tv.player.codec.CodecCapabilityInspector;
 import com.fongmi.android.tv.player.engine.ExoPlayerEngine;
@@ -7492,6 +7493,7 @@ public class PlayerManager implements ParseCallback {
             if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "state=%s spec=%s", stateName(state), debugSpec());
             publishPlaybackAutoContext(state != Player.STATE_IDLE);
             if (state == Player.STATE_READY) {
+                QualityRecorder.onReady();
                 completeMpvDirectFirstFrame(state);
                 ijkRuntimeProfileController.onPrepared(playbackAutoSession);
                 onMpvHlsPlaybackReady(SystemClock.elapsedRealtime());
@@ -7675,6 +7677,7 @@ public class PlayerManager implements ParseCallback {
             }
             finishPlaybackProfileAbSession(
                     "player-error", SystemClock.elapsedRealtime());
+            QualityRecorder.onError();
             callback.onError(getPlaybackErrorMessage(failure));
         }
     };

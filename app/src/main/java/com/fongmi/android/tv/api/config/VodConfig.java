@@ -73,6 +73,7 @@ public class VodConfig extends BaseConfig {
     }
 
     public VodConfig init() {
+        DefaultConfig.ensure();
         return config(Config.vod());
     }
 

@@ -76,6 +76,7 @@ import com.fongmi.android.tv.api.SiteApi;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.CastVideo;
 import com.fongmi.android.tv.bean.Danmaku;
+import com.fongmi.android.tv.quality.QualityRecorder;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.History;
@@ -1298,6 +1299,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         item.checkName(getName());
         item.checkContent(getContent());
         mBinding.name.setText(item.getName());
+        QualityRecorder.sortFlags(getKey(), item.getFlags());
         mFlagAdapter.addAll(item.getFlags());
         App.removeCallbacks(mR4);
         checkHistory(item);
