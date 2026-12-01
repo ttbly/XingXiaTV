@@ -104,6 +104,7 @@ dependencies {
     implementation libs.appcompat
     implementation libs.lifecycle.service
     implementation libs.media
+    testImplementation libs.junit
     implementation libs.palette
     implementation libs.recyclerview
     implementation libs.room.runtime

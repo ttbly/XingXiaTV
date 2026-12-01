@@ -7,6 +7,7 @@ import androidx.media3.common.util.LocalClearKeyLicense;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
+import com.fongmi.android.tv.player.exo.hls.HlsAdFilterDataSource;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.datasource.ProgressiveIsoCache;
 import androidx.media3.datasource.cache.Cache;
@@ -84,7 +85,7 @@ public class ExoMediaSourceFactory implements MediaSource.Factory {
     static DataSource.Factory createUpstreamDataSourceFactory(Map<String, String> headers, Auth.Context auth) {
         HttpDataSource.Factory factory = new OkHttpDataSource.Factory(OkHttp.player(auth));
         factory.setDefaultRequestProperties(headers == null ? Map.of() : headers);
-        return new DefaultDataSource.Factory(App.get(), factory);
+        return new DefaultDataSource.Factory(App.get(), new HlsAdFilterDataSource.Factory(factory));
     }
 
     public static DataSource.Factory createDataSourceFactory(Map<String, String> headers) {
