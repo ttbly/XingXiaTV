@@ -1,33 +1,34 @@
 package com.fongmi.android.tv;
 
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.app.Application;
 import android.content.Context;
 import android.content.pm.PackageManager;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Process;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.os.HandlerCompat;
-import androidx.media3.mpvplayer.MpvLibrary;
 
-import com.fongmi.android.tv.player.mpv.MpvUtil;
-import com.fongmi.android.tv.receiver.RuntimeReceiver;
-import com.fongmi.android.tv.ui.dialog.SpiderDialog;
+import com.fongmi.android.tv.server.Server;
+import com.fongmi.android.tv.playback.PlaybackRemoteSyncer;
+import com.fongmi.android.tv.player.PlaybackMemoryMonitor;
+import com.fongmi.android.tv.player.PlaybackSystemConditionMonitor;
+import com.fongmi.android.tv.player.mpv.PlaybackRecoveryMonitor;
+import com.fongmi.android.tv.remote.RemoteAgent;
+import com.fongmi.android.tv.setting.ProxySetting;
+import com.fongmi.android.tv.setting.Setting;
+import com.fongmi.android.tv.utils.DanmakuSearchListFocusFixer;
+import com.fongmi.android.tv.utils.NsdDeviceDiscovery;
 import com.fongmi.android.tv.utils.Notify;
-import com.fongmi.android.tv.utils.RuntimeInstaller;
+import com.fongmi.android.tv.utils.PreviousProcessExitLogger;
 import com.fongmi.hook.Hook;
-import com.github.catvod.Runtime;
-import com.github.catvod.utils.RuntimeModule;
+import com.github.catvod.crawler.DebugLogStore;
+import com.github.catvod.crawler.SpiderDebug;
+import com.github.catvod.Init;
 import com.google.gson.Gson;
-
-import java.io.IOException;
 
 public class App extends Application implements Application.ActivityLifecycleCallbacks {
 
@@ -87,46 +88,49 @@ public class App extends Application implements Application.ActivityLifecycleCal
     @Override
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
-        Runtime.set(base);
-        Runtime.setActivity(App::activity);
-        Runtime.setToast(text -> App.post(() -> Notify.show(text)));
-        Runtime.setDialog(SpiderDialog::show);
+        if (PlaybackRecoveryMonitor.isRecoveryProcess(base)) return;
+        Init.set(base);
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
-        initRuntime();
-        Notify.createChannel();
-        registerActivityLifecycleCallbacks(this);
-    }
-
-    private void initRuntime() {
-        MpvLibrary.setLibraryLoader(MpvUtil::loadRuntime);
-        RuntimeModule.refresh();
-        cleanRuntime();
-        RuntimeReceiver.register(this);
-    }
-
-    private void cleanRuntime() {
-        if (!isMainProcess()) return;
-        for (RuntimeModule module : RuntimeModule.values()) if (module != RuntimeModule.NODEJS) cleanRuntime(module);
-    }
-
-    private void cleanRuntime(RuntimeModule module) {
-        try {
-            module.clean();
-        } catch (IOException e) {
-            Log.w("RuntimeModule", "Unable to clean runtime cache", e);
+        if (PlaybackRecoveryMonitor.isRecoveryProcess(this)) return;
+        PlaybackMemoryMonitor.process().initialize(this);
+        PlaybackSystemConditionMonitor.process().initialize(this);
+        Setting.applyLanguage();
+        DebugLogStore.restoreEnabled();
+        if (DebugLogStore.isEnabled()) {
+            PlaybackRecoveryMonitor.logPreviousResult(this);
+            Setting.logDebugEnvironment("restore");
+            PreviousProcessExitLogger.log(this);
         }
+        Notify.createChannel();
+        ProxySetting.apply();
+        DanmakuSearchListFocusFixer.start();
+        registerActivityLifecycleCallbacks(this);
+        post(this::startBackgroundServices, 1200);
     }
 
-    private boolean isMainProcess() {
-        String name = getBaseContext().getPackageName();
-        if (Build.VERSION.SDK_INT >= 28) return name.equals(Application.getProcessName());
-        var processes = getSystemService(ActivityManager.class).getRunningAppProcesses();
-        if (processes != null) for (var process : processes) if (process.pid == Process.myPid()) return name.equals(process.processName);
-        return false;
+    @Override
+    public void onTrimMemory(int level) {
+        if (!PlaybackRecoveryMonitor.isRecoveryProcess(this)) PlaybackMemoryMonitor.process().onTrimMemory(level);
+        super.onTrimMemory(level);
+    }
+
+    @Override
+    public void onLowMemory() {
+        if (!PlaybackRecoveryMonitor.isRecoveryProcess(this)) PlaybackMemoryMonitor.process().onLowMemory();
+        super.onLowMemory();
+    }
+
+    private void startBackgroundServices() {
+        SpiderDebug.log("startup", "background services start cost=%sms", System.currentTimeMillis() - time);
+        Server.get().start();
+        PlaybackRemoteSyncer.start();
+        RemoteAgent.get().start();
+        NsdDeviceDiscovery.register();
+        SpiderDebug.log("startup", "background services ready cost=%sms", System.currentTimeMillis() - time);
     }
 
     @Override
@@ -142,9 +146,6 @@ public class App extends Application implements Application.ActivityLifecycleCal
     @Override
     public void onActivityResumed(@NonNull Activity activity) {
         if (activity != activity()) this.activity = activity;
-        RuntimeModule.refresh();
-        RuntimeInstaller.resumeUpdate(activity);
-        Updater.get().notifyModules();
     }
 
     @Override

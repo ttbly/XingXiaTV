@@ -3,13 +3,16 @@ package com.fongmi.android.tv.server.process;
 import com.fongmi.android.tv.api.loader.BaseLoader;
 import com.fongmi.android.tv.server.Nano;
 import com.fongmi.android.tv.server.impl.Process;
-import com.fongmi.android.tv.utils.Notify;
-import com.github.catvod.utils.RuntimeModule;
+import com.github.catvod.crawler.SpiderDebug;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import fi.iki.elonen.NanoHTTPD;
 import fi.iki.elonen.NanoHTTPD.IHTTPSession;
@@ -20,6 +23,8 @@ import fi.iki.elonen.NanoHTTPD.Response.Status;
 public class Proxy implements Process {
 
     private static final String INVALID_RESPONSE = "Invalid proxy response";
+    private static final AtomicLong STREAM_ID = new AtomicLong();
+    private static final long PROGRESS_INTERVAL_NS = TimeUnit.SECONDS.toNanos(5);
 
     @Override
     public boolean isRequest(IHTTPSession session, String url) {
@@ -32,50 +37,44 @@ public class Proxy implements Process {
             Map<String, String> params = session.getParms();
             params.putAll(session.getHeaders());
             params.putAll(files);
-            return createResponse(BaseLoader.get().proxy(params));
+            SpiderDebug.log("proxy", "request uri=%s method=%s do=%s params=%s", url, session.getMethod(), params.get("do"), params);
+            return createResponse(params, url, BaseLoader.get().proxy(params));
         } catch (Throwable e) {
-            RuntimeModule.MissingException missing = RuntimeModule.MissingException.find(e);
-            if (missing != null) return markError(Nano.error(Status.SERVICE_UNAVAILABLE, Notify.getError(missing)));
             e.printStackTrace();
-            return markError(Nano.error(Objects.toString(e.getMessage(), e.toString())));
+            SpiderDebug.log("proxy", e);
+            return Nano.error(Objects.toString(e.getMessage(), e.toString()));
         }
     }
 
-    static Response createResponse(Object[] rs) {
-        if (rs == null || rs.length == 0) return markError(Nano.error(INVALID_RESPONSE));
-        if (rs[0] instanceof Response response) return markError(response);
-        if (rs.length < 3) return markError(Nano.error(INVALID_RESPONSE));
-        InputStream stream = (InputStream) rs[2];
-        try {
-            Response response = NanoHTTPD.newChunkedResponse(toStatus((Integer) rs[0]), (String) rs[1], stream);
-            addHeaders(response, rs.length > 3 ? rs[3] : null);
-            return markError(response);
-        } catch (RuntimeException | Error error) {
-            closeFailedStream(stream, error);
-            throw error;
+    private Response createResponse(Map<String, String> params, String url, Object[] rs) {
+        if (rs == null || rs.length == 0) {
+            SpiderDebug.log("proxy", "response invalid do=%s uri=%s reason=null_or_empty", params.get("do"), url);
+            return Nano.error(INVALID_RESPONSE);
         }
-    }
-
-    private static void addHeaders(Response response, Object headers) {
-        if (headers == null) return;
-        for (Map.Entry<String, String> entry : ((Map<String, String>) headers).entrySet()) {
-            String name = entry.getKey();
-            if (!name.equalsIgnoreCase("Content-Length") && !name.equalsIgnoreCase("Transfer-Encoding")) response.addHeader(name, entry.getValue());
+        if (rs[0] instanceof Response response) {
+            SpiderDebug.log("proxy", "response object do=%s type=%s", params.get("do"), rs[0].getClass().getName());
+            return response;
         }
-    }
-
-    private static void closeFailedStream(InputStream stream, Throwable error) {
-        if (stream == null) return;
-        try {
-            stream.close();
-        } catch (IOException | RuntimeException | Error failure) {
-            if (failure != error) error.addSuppressed(failure);
+        if (rs.length < 3 || !(rs[0] instanceof Integer code) || !(rs[2] instanceof InputStream stream)) {
+            SpiderDebug.log("proxy", "response invalid do=%s status=%s mime=%s body=%s headers=%s", params.get("do"), rs.length > 0 ? rs[0] : null, rs.length > 1 ? rs[1] : null, rs.length > 2 ? rs[2] : null, rs.length > 3 ? rs[3] : null);
+            return Nano.error(INVALID_RESPONSE);
         }
-    }
-
-    private static Response markError(Response response) {
-        if (response.getStatus().getRequestStatus() >= 400) response.addHeader("X-TV-Proxy-Error", "1");
+        SpiderDebug.log("proxy", "response do=%s status=%s mime=%s body=%s headers=%s", params.get("do"), code, rs[1], stream.getClass().getName(), rs.length > 3 ? rs[3] : null);
+        Map<String, String> headers = headers(rs.length > 3 ? rs[3] : null);
+        stream = wrapStream(params, headers, stream);
+        Response response = NanoHTTPD.newChunkedResponse(toStatus(code), Objects.toString(rs[1], null), stream);
+        addHeaders(response, headers);
+        long rangeStart = ProxyRangeResponsePolicy.resolveStart(code, first(params.get("range"), params.get("Range")));
+        if (rangeStart >= 0) response.addHeader(ProxyRangeResponsePolicy.HEADER_RANGE_START, String.valueOf(rangeStart));
         return response;
+    }
+
+    private static void addHeaders(Response response, Map<String, String> headers) {
+        if (headers == null) return;
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (ProxyRangeResponsePolicy.HEADER_RANGE_START.equalsIgnoreCase(entry.getKey())) continue;
+            response.addHeader(entry.getKey(), entry.getValue());
+        }
     }
 
     private static IStatus toStatus(int code) {
@@ -93,6 +92,135 @@ public class Proxy implements Process {
         @Override
         public int getRequestStatus() {
             return code;
+        }
+    }
+
+    private InputStream wrapStream(Map<String, String> params, Map<String, String> headers, InputStream stream) {
+        if (stream == null || !SpiderDebug.isEnabled()) return stream;
+        String id = String.valueOf(STREAM_ID.incrementAndGet());
+        String range = first(params.get("range"), params.get("Range"));
+        String contentLength = header(headers, "Content-Length");
+        String contentRange = header(headers, "Content-Range");
+        String label = label(params);
+        SpiderDebug.log("proxy-stream", "open id=%s do=%s site=%s range=%s length=%s contentRange=%s", id, params.get("do"), params.get("siteKey"), empty(range), empty(contentLength), empty(contentRange));
+        return new DebugInputStream(stream, id, label);
+    }
+
+    private static Map<String, String> headers(Object headers) {
+        if (!(headers instanceof Map<?, ?> map)) return null;
+        Map<String, String> result = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null) continue;
+            result.put(entry.getKey().toString(), entry.getValue().toString());
+        }
+        return result;
+    }
+
+    private static String label(Map<String, String> params) {
+        return shorten(first(params.get("url"), params.get("playUrl"), params.get("thread"), params.get("siteKey")), 120);
+    }
+
+    private static String header(Map<String, String> headers, String name) {
+        if (headers == null || name == null) return null;
+        for (Map.Entry<String, String> entry : headers.entrySet()) if (name.equalsIgnoreCase(entry.getKey())) return entry.getValue();
+        return null;
+    }
+
+    private static String first(String... values) {
+        if (values == null) return null;
+        for (String value : values) if (value != null && !value.isEmpty()) return value;
+        return null;
+    }
+
+    private static String empty(String value) {
+        return value == null || value.isEmpty() ? "-" : value;
+    }
+
+    private static String shorten(String value, int max) {
+        if (value == null) return "-";
+        return value.length() <= max ? value : value.substring(0, max) + "...";
+    }
+
+    private static class DebugInputStream extends FilterInputStream {
+
+        private final String id;
+        private final String label;
+        private final long startNs;
+        private long lastLogNs;
+        private long bytes;
+        private boolean firstByte;
+        private boolean closed;
+
+        private DebugInputStream(InputStream in, String id, String label) {
+            super(in);
+            this.id = id;
+            this.label = label;
+            this.startNs = System.nanoTime();
+            this.lastLogNs = startNs;
+        }
+
+        @Override
+        public int read() throws IOException {
+            try {
+                int read = super.read();
+                if (read != -1) onRead(1);
+                return read;
+            } catch (IOException e) {
+                onError(e);
+                throw e;
+            }
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            try {
+                int read = super.read(b, off, len);
+                if (read > 0) onRead(read);
+                return read;
+            } catch (IOException e) {
+                onError(e);
+                throw e;
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (!closed) {
+                closed = true;
+                log("close");
+            }
+            super.close();
+        }
+
+        private void onRead(int count) {
+            bytes += count;
+            long now = System.nanoTime();
+            if (!firstByte) {
+                firstByte = true;
+                SpiderDebug.log("proxy-stream", "firstByte id=%s latency=%dms label=%s", id, elapsedMs(now), label);
+            }
+            if (now - lastLogNs >= PROGRESS_INTERVAL_NS) {
+                lastLogNs = now;
+                log("progress");
+            }
+        }
+
+        private void onError(IOException e) {
+            SpiderDebug.log("proxy-stream", "error id=%s bytes=%d elapsed=%dms speed=%.2fMiB/s error=%s", id, bytes, elapsedMs(System.nanoTime()), speedMiB(System.nanoTime()), e.getMessage());
+        }
+
+        private void log(String event) {
+            long now = System.nanoTime();
+            SpiderDebug.log("proxy-stream", "%s id=%s bytes=%d elapsed=%dms speed=%.2fMiB/s label=%s", event, id, bytes, elapsedMs(now), speedMiB(now), label);
+        }
+
+        private long elapsedMs(long now) {
+            return TimeUnit.NANOSECONDS.toMillis(now - startNs);
+        }
+
+        private double speedMiB(long now) {
+            long elapsedNs = Math.max(1, now - startNs);
+            return bytes / 1024.0 / 1024.0 / (elapsedNs / 1_000_000_000.0);
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.ui.adapter;
 
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
@@ -8,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.AdapterQuickBinding;
+import com.fongmi.android.tv.setting.SiteHealthStore;
 import com.fongmi.android.tv.utils.ResUtil;
 
 import java.util.ArrayList;
@@ -17,7 +19,9 @@ public class QuickAdapter extends RecyclerView.Adapter<QuickAdapter.ViewHolder> 
 
     private final OnClickListener mListener;
     private final List<Vod> mItems;
-    private final int width;
+    private int width;
+    private int nextFocusUp;
+    private int nextFocusDown;
 
     public QuickAdapter(OnClickListener listener) {
         mListener = listener;
@@ -27,6 +31,7 @@ public class QuickAdapter extends RecyclerView.Adapter<QuickAdapter.ViewHolder> 
     }
 
     public void addAll(List<Vod> items) {
+        if (items.isEmpty()) return;
         int start = mItems.size();
         mItems.addAll(items);
         notifyItemRangeInserted(start, items.size());
@@ -42,12 +47,29 @@ public class QuickAdapter extends RecyclerView.Adapter<QuickAdapter.ViewHolder> 
         notifyDataSetChanged();
     }
 
+    public void setNextFocus(int nextFocusUp, int nextFocusDown) {
+        if (this.nextFocusUp == nextFocusUp && this.nextFocusDown == nextFocusDown) return;
+        this.nextFocusUp = nextFocusUp;
+        this.nextFocusDown = nextFocusDown;
+        notifyDataSetChanged();
+    }
+
+    public void setWidth(int width) {
+        if (this.width == width) return;
+        this.width = width;
+        notifyDataSetChanged();
+    }
+
     public Vod get(int position) {
         return mItems.get(position);
     }
 
-    public boolean isEmpty() {
-        return getItemCount() == 0;
+    public int getBestPosition() {
+        int position = 0;
+        for (int i = 1; i < mItems.size(); i++) {
+            if (SiteHealthStore.compareVods(mItems.get(i), mItems.get(position)) < 0) position = i;
+        }
+        return position;
     }
 
     @Override
@@ -69,6 +91,8 @@ public class QuickAdapter extends RecyclerView.Adapter<QuickAdapter.ViewHolder> 
         holder.binding.name.setText(item.getName());
         holder.binding.site.setText(item.getSiteName());
         holder.binding.remark.setText(item.getRemarks());
+        holder.binding.getRoot().setNextFocusUpId(nextFocusUp == 0 ? View.NO_ID : nextFocusUp);
+        holder.binding.getRoot().setNextFocusDownId(nextFocusDown == 0 ? View.NO_ID : nextFocusDown);
         holder.binding.getRoot().setOnClickListener(v -> mListener.onItemClick(item));
     }
 

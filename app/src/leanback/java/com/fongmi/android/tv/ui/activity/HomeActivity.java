@@ -7,10 +7,12 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.splashscreen.SplashScreen;
 import androidx.leanback.widget.ArrayObjectAdapter;
 import androidx.leanback.widget.FocusHighlight;
 import androidx.leanback.widget.HorizontalGridView;
@@ -24,12 +26,11 @@ import androidx.viewbinding.ViewBinding;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.Product;
 import com.fongmi.android.tv.R;
-import com.fongmi.android.tv.Updater;
 import com.fongmi.android.tv.api.config.LiveConfig;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.api.config.WallConfig;
-import com.fongmi.android.tv.api.node.NodeRuntime;
 import com.fongmi.android.tv.bean.Cache;
+import com.fongmi.android.tv.bean.Class;
 import com.fongmi.android.tv.bean.Config;
 import com.fongmi.android.tv.bean.Func;
 import com.fongmi.android.tv.bean.History;
@@ -38,24 +39,25 @@ import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Style;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.ActivityHomeBinding;
-import com.fongmi.android.tv.db.BackupManager;
+import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.event.CastEvent;
 import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.event.ServerEvent;
 import com.fongmi.android.tv.impl.Callback;
 import com.fongmi.android.tv.model.SiteViewModel;
-import com.fongmi.android.tv.player.extractor.Source;
-import com.fongmi.android.tv.playback.ExternalPlayback;
+import com.fongmi.android.tv.player.Source;
 import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.service.DLNARendererService;
 import com.fongmi.android.tv.service.PlaybackService;
+import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.adapter.BaseDiffCallback;
+import com.fongmi.android.tv.ui.adapter.TypeAdapter;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.custom.CustomRowPresenter;
 import com.fongmi.android.tv.ui.custom.CustomSelector;
 import com.fongmi.android.tv.ui.custom.CustomTitleView;
-import com.fongmi.android.tv.ui.dialog.LocalConnectDialog;
+import com.fongmi.android.tv.ui.dialog.ExitConfirmDialog;
 import com.fongmi.android.tv.ui.dialog.SiteDialog;
 import com.fongmi.android.tv.ui.presenter.FuncPresenter;
 import com.fongmi.android.tv.ui.presenter.HeaderPresenter;
@@ -63,14 +65,21 @@ import com.fongmi.android.tv.ui.presenter.HistoryPresenter;
 import com.fongmi.android.tv.ui.presenter.ProgressPresenter;
 import com.fongmi.android.tv.ui.presenter.VodPresenter;
 import com.fongmi.android.tv.utils.Clock;
+import com.fongmi.android.tv.utils.FileChooser;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.KeyUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PermissionUtil;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.UrlUtil;
 import com.fongmi.android.tv.utils.Util;
+import com.fongmi.android.tv.web.HomeWebController;
+import com.fongmi.android.tv.web.WebHomeViewport;
+import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.net.OkHttp;
+import com.github.catvod.utils.Json;
 import com.google.common.collect.Lists;
+import com.google.gson.JsonObject;
 
 import org.greenrobot.eventbus.Subscribe;
 import org.greenrobot.eventbus.ThreadMode;
@@ -78,28 +87,32 @@ import org.greenrobot.eventbus.ThreadMode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
-public class HomeActivity extends BaseActivity implements CustomTitleView.Listener, VodPresenter.OnClickListener, FuncPresenter.OnClickListener, HistoryPresenter.OnClickListener {
+public class HomeActivity extends BaseActivity implements CustomTitleView.Listener, VodPresenter.OnClickListener, FuncPresenter.OnClickListener, HistoryPresenter.OnClickListener, TypeAdapter.OnClickListener, HomeWebController.Listener {
 
-    private static final String STATE_ACTION_HANDLED = "action_handled";
-    private static volatile int instanceCount;
-
-    public static boolean isRunning() {
-        return instanceCount > 0;
-    }
+    private static final String TV_NORMAL = "tv-normal";
+    private static final String TV_TOOLBAR_HIDDEN = "tv-toolbar-hidden";
+    private static final String TV_OVERLAY = "tv-overlay";
+    private static final String TV_FULL = "tv-full";
 
     private ActivityHomeBinding mBinding;
     private ArrayObjectAdapter mHistoryAdapter;
     private ArrayObjectAdapter mFuncAdapter;
     private ArrayObjectAdapter mAdapter;
     private HistoryPresenter mPresenter;
-    private VodPresenter mVodPresenter;
     private SiteViewModel mViewModel;
-    private Intent pendingAction;
-    private boolean actionReady;
+    private TypeAdapter mTypeAdapter;
+    private HomeWebController mWeb;
+    private WebView mHomeWeb;
     private Result mResult;
+    private Result mHomeResult;
     private Clock mClock;
+    private String webChromeMode = TV_NORMAL;
+    private String webDefaultChromeMode = TV_FULL;
+    private boolean webToolbarVisible = true;
+    private boolean loadingHomeCategory;
 
     private Site getHome() {
         return VodConfig.get().getHome();
@@ -117,65 +130,126 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        setIntent(intent);
-        pendingAction = intent;
-        consumeAction();
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != ExternalPlayback.REQUEST_CODE) return;
-        setResult(resultCode, data);
-        finish();
+        checkAction(intent);
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        instanceCount++;
-        SplashScreen.installSplashScreen(this);
+        setTheme(R.style.Theme_App);
         super.onCreate(savedInstanceState);
     }
 
     @Override
     protected void initView(Bundle savedInstanceState) {
-        if (savedInstanceState == null || !savedInstanceState.getBoolean(STATE_ACTION_HANDLED)) pendingAction = getIntent();
+        SpiderDebug.log("startup", "home initView start cost=%sms", System.currentTimeMillis() - App.time());
         mResult = Result.empty();
+        mHomeResult = Result.empty();
         mClock = Clock.create(mBinding.clock);
         mBinding.progressLayout.showProgress();
-        Updater.get().start(this, false);
         setRecyclerView();
         setViewModel();
         setAdapter();
-        checkPermission();
+        runAfterFirstFrame(this::initAfterFirstFrame);
+        SpiderDebug.log("startup", "home initView end cost=%sms", System.currentTimeMillis() - App.time());
+    }
+
+    private void initAfterFirstFrame() {
+        SpiderDebug.log("startup", "home first frame cost=%sms", System.currentTimeMillis() - App.time());
+        App.post(this::initConfig, 80);
+        App.post(() -> PermissionUtil.requestFile(this, allGranted -> PermissionUtil.requestNotify(this)), 1800);
+        App.post(() -> DLNARendererService.start(this), 2500);
+    }
+
+    private void runAfterFirstFrame(Runnable runnable) {
+        View root = mBinding.getRoot();
+        root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                if (root.getViewTreeObserver().isAlive()) root.getViewTreeObserver().removeOnPreDrawListener(this);
+                root.post(runnable);
+                return true;
+            }
+        });
     }
 
     @Override
     protected void initEvent() {
         mBinding.title.setListener(this);
+        mBinding.toolbar.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            syncNativeContentInset();
+            syncWebOverlayLayout();
+        });
         mBinding.recycler.addOnChildViewHolderSelectedListener(new OnChildViewHolderSelectedListener() {
             @Override
             public void onChildViewHolderSelected(@NonNull RecyclerView parent, @Nullable RecyclerView.ViewHolder child, int position, int subposition) {
-                mBinding.toolbar.setVisibility(position == 0 ? View.VISIBLE : View.GONE);
+                updateToolbarVisibility(isTopRow(position));
                 if (mPresenter.isDelete()) setHistoryDelete(false);
+            }
+        });
+        mBinding.typeRecycler.addOnChildViewHolderSelectedListener(new OnChildViewHolderSelectedListener() {
+            @Override
+            public void onChildViewHolderSelected(@NonNull RecyclerView parent, @Nullable RecyclerView.ViewHolder child, int position, int subposition) {
+                if (child != null && parent.hasFocus()) updateToolbarVisibility(true);
             }
         });
     }
 
+    private void updateToolbarVisibility(boolean visible) {
+        mBinding.toolbar.setVisibility(visible && webToolbarVisible ? View.VISIBLE : View.GONE);
+        syncNativeContentInset();
+        syncWebOverlayLayout();
+    }
+
+    private void syncNativeContentInset() {
+        int top = isToolbarVisible() ? toolbarHeight() : 0;
+        if (mBinding.nativeContent.getPaddingTop() == top) return;
+        mBinding.nativeContent.setPadding(mBinding.nativeContent.getPaddingLeft(), top, mBinding.nativeContent.getPaddingRight(), mBinding.nativeContent.getPaddingBottom());
+    }
+
+    private void syncWebOverlayLayout() {
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) mBinding.webOverlay.getLayoutParams();
+        int top = constrainWebBelowToolbar() ? toolbarHeight() : 0;
+        if (params.topMargin == top) return;
+        params.topMargin = top;
+        mBinding.webOverlay.setLayoutParams(params);
+    }
+
+    private boolean constrainWebBelowToolbar() {
+        return (TV_NORMAL.equals(webChromeMode) || TV_OVERLAY.equals(webChromeMode)) && isToolbarVisible();
+    }
+
+    private boolean isToolbarVisible() {
+        return mBinding.toolbar.getVisibility() == View.VISIBLE;
+    }
+
+    private int toolbarHeight() {
+        int height = mBinding.toolbar.getHeight();
+        if (height <= 0) height = mBinding.toolbar.getMeasuredHeight();
+        return height > 0 ? height : ResUtil.dp2px(80);
+    }
+
+    private boolean isTopRow(int position) {
+        int history = mAdapter.indexOf(R.string.home_history);
+        return history == -1 || position < history;
+    }
+
     private void checkAction(Intent intent) {
-        if (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_VIEW.equals(intent.getAction())) {
-            ExternalPlayback.open(this, intent, this::loadLive);
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            VideoActivity.push(this, intent.getStringExtra(Intent.EXTRA_TEXT));
+        } else if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+            PermissionUtil.requestFile(this, allGranted -> checkType(intent));
         } else if (Intent.ACTION_SEARCH.equals(intent.getAction())) {
             String keyword = intent.getStringExtra(SearchManager.QUERY);
             if (!TextUtils.isEmpty(keyword)) SearchActivity.start(this, keyword);
         }
     }
 
-    private void consumeAction() {
-        if (!actionReady || pendingAction == null) return;
-        Intent intent = pendingAction;
-        pendingAction = null;
-        checkAction(intent);
+    private void checkType(Intent intent) {
+        if ("text/plain".equals(intent.getType()) || UrlUtil.path(intent.getData()).endsWith(".m3u")) {
+            loadLive("file:/" + FileChooser.getPathFromUri(intent.getData()));
+        } else {
+            VideoActivity.push(this, intent.getData().toString());
+        }
     }
 
     @SuppressLint("RestrictedApi")
@@ -189,18 +263,48 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
         selector.addPresenter(ListRow.class, new CustomRowPresenter(16, FocusHighlight.ZOOM_FACTOR_SMALL, HorizontalGridView.FOCUS_SCROLL_ALIGNED), HistoryPresenter.class);
         mBinding.recycler.setAdapter(new ItemBridgeAdapter(mAdapter = new ArrayObjectAdapter(selector)));
         mBinding.recycler.setVerticalSpacing(ResUtil.dp2px(16));
+        mBinding.typeRecycler.setHorizontalSpacing(ResUtil.dp2px(16));
+        mBinding.typeRecycler.setRowHeight(android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        mBinding.typeRecycler.setAdapter(mTypeAdapter = new TypeAdapter(this));
+    }
+
+    private void setWebView() {
+        SpiderDebug.log("startup", "webview create start cost=%sms", System.currentTimeMillis() - App.time());
+        mWeb = new HomeWebController(this, getHomeWeb(), this);
+        mWeb.setViewport(tvViewport(webChromeMode));
+        SpiderDebug.log("startup", "webview create end cost=%sms", System.currentTimeMillis() - App.time());
+    }
+
+    private void ensureWebView() {
+        if (mWeb == null) setWebView();
+    }
+
+    private WebView getHomeWeb() {
+        if (mHomeWeb != null) return mHomeWeb;
+        mHomeWeb = new WebView(this);
+        mHomeWeb.setFocusable(true);
+        mHomeWeb.setFocusableInTouchMode(true);
+        mHomeWeb.setVisibility(View.GONE);
+        mBinding.webOverlay.addView(mHomeWeb, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        return mHomeWeb;
     }
 
     private void setViewModel() {
         mViewModel = new ViewModelProvider(this).get(SiteViewModel.class);
-        mViewModel.getAction().observe(this, result -> WebActivity.handleAction(this, result));
-        mViewModel.getResult().observe(this, this::onResult);
+        mViewModel.getResult().observe(this, result -> {
+            boolean categoryResult = isHomeCategoryResult(result);
+            mAdapter.remove("progress");
+            if (!categoryResult) {
+                Cache.clear().put(result);
+                setTypes(mHomeResult = result);
+            }
+            mResult = result;
+            addVideo(result);
+        });
     }
 
-    private void onResult(Result result) {
-        clearRecommendations();
-        addVideo(mResult = result);
-        Cache.clear().put(result);
+    private boolean isHomeCategoryResult(Result result) {
+        return loadingHomeCategory && result.getTypes().isEmpty();
     }
 
     private void setAdapter() {
@@ -210,18 +314,6 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
         mAdapter.add(R.string.home_recommend);
     }
 
-    private void checkPermission() {
-        PermissionUtil.requestLocalNetwork(this, this::onNetworkPermissionResult);
-    }
-
-    private void onNetworkPermissionResult(boolean allGranted) {
-        PermissionUtil.requestNotify(this);
-        if (allGranted) DLNARendererService.start(this);
-        initConfig();
-        setTitle();
-        setLogo();
-    }
-
     private void setTitle() {
         List<String> items = Arrays.asList(getHome().getName(), getConfig().getName(), getString(R.string.app_name));
         Optional<String> optional = items.stream().filter(s -> !TextUtils.isEmpty(s)).findFirst();
@@ -229,6 +321,7 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
     }
 
     private void initConfig() {
+        SpiderDebug.log("startup", "config load start cost=%sms", System.currentTimeMillis() - App.time());
         VodConfig.get().init().load(getCallback());
         LiveConfig.get().init().load();
         WallConfig.get().init();
@@ -238,93 +331,137 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
         return new Callback() {
             @Override
             public void success() {
-                onConfigReady();
+                SpiderDebug.log("startup", "config load success cost=%sms", System.currentTimeMillis() - App.time());
+                showContent();
             }
 
             @Override
             public void error(String msg) {
+                SpiderDebug.log("startup", "config load error cost=%sms msg=%s", System.currentTimeMillis() - App.time(), msg);
                 Notify.show(msg);
-                onConfigReady();
+                showContent();
             }
         };
     }
 
-    private void onConfigReady() {
-        actionReady = true;
-        showContent();
-        consumeAction();
-    }
-
     private void showContent() {
+        SpiderDebug.log("startup", "home showContent start cost=%sms", System.currentTimeMillis() - App.time());
         mBinding.progressLayout.showContent();
+        checkAction(getIntent());
+        setTitle();
+        setLogo();
+        setFunc();
+        getHistory();
+        getVideo();
         setFocus();
+        App.post(this::prewarmWebView, 1500);
+        SpiderDebug.log("startup", "home showContent end cost=%sms", System.currentTimeMillis() - App.time());
     }
 
-    @Override
-    protected void onSaveInstanceState(@NonNull Bundle outState) {
-        outState.putBoolean(STATE_ACTION_HANDLED, pendingAction == null);
-        super.onSaveInstanceState(outState);
+    private void prewarmWebView() {
+        if (isFinishing() || mWeb != null) return;
+        boolean hasWebHome = VodConfig.get().getSites().stream().anyMatch(Site::hasHomePage);
+        if (!hasWebHome) return;
+        SpiderDebug.log("startup", "webview prewarm start cost=%sms", System.currentTimeMillis() - App.time());
+        ensureWebView();
+        SpiderDebug.log("startup", "webview prewarm end cost=%sms", System.currentTimeMillis() - App.time());
     }
 
     private void loadLive(String url) {
-        if (isFinishing() || isDestroyed()) return;
         LiveConfig.load(Config.find(url, 1), new Callback() {
             @Override
             public void success() {
-                if (getIntent().getBooleanExtra(ExternalPlayback.FORWARD_RESULT, false)) startActivityForResult(new Intent(HomeActivity.this, LiveActivity.class).putExtra("empty", LiveConfig.isEmpty()), ExternalPlayback.REQUEST_CODE);
-                else LiveActivity.start(getActivity());
-            }
-
-            @Override
-            public void error(String msg) {
-                Notify.show(msg);
-                if (getIntent().getBooleanExtra(ExternalPlayback.FORWARD_RESULT, false)) finish();
+                LiveActivity.start(getActivity());
             }
         });
     }
 
     private void setFocus() {
         mBinding.title.setSelected(true);
-        App.post(() -> mBinding.title.setFocusable(true), 500);
+        mBinding.title.setFocusable(true);
         if (!mBinding.title.hasFocus()) mBinding.recycler.requestFocus();
     }
 
     private void getVideo() {
-        mResult = Result.empty();
-        if (mAdapter.indexOf("progress") == -1) {
-            clearRecommendations();
-            mAdapter.add("progress");
+        getVideo(false);
+    }
+
+    private void getVideo(boolean forceNative) {
+        if (!forceNative && getHome().hasHomePage()) {
+            ensureWebView();
         }
+        if (!forceNative && mWeb != null && mWeb.load(getHome())) {
+            mBinding.typeRecycler.setVisibility(View.GONE);
+            mBinding.recycler.setVisibility(View.GONE);
+            mBinding.progressLayout.showContent();
+            showWebOverlay();
+            return;
+        }
+        if (mWeb != null) mWeb.hide();
+        hideWebOverlay();
+        applyTvChrome(TV_NORMAL);
+        mBinding.recycler.setVisibility(View.VISIBLE);
+        mResult = Result.empty();
+        mHomeResult = Result.empty();
+        loadingHomeCategory = false;
+        clearRecommendRows();
+        mAdapter.add("progress");
         mViewModel.homeContent();
     }
 
-    private void clearRecommendations() {
-        int index = getRecommendIndex();
-        if (mAdapter.size() > index) mAdapter.removeItems(index, mAdapter.size() - index);
+    private void showWebOverlay() {
+        mBinding.webOverlay.setVisibility(View.VISIBLE);
+        syncWebOverlayLayout();
+    }
+
+    private void hideWebOverlay() {
+        mBinding.webOverlay.setVisibility(View.GONE);
+    }
+
+    private void setTypes(Result result) {
+        if (result.getTypes().isEmpty()) {
+            mTypeAdapter.addAll(java.util.Collections.emptyList());
+            mBinding.typeRecycler.setVisibility(View.GONE);
+            return;
+        }
+        mTypeAdapter.addAll(result.getTypes());
+        mBinding.typeRecycler.setVisibility(View.VISIBLE);
     }
 
     private void addVideo(Result result) {
+        if (!loadingHomeCategory && result.getList().isEmpty() && !result.getTypes().isEmpty()) {
+            Class type = result.getTypes().get(0);
+            SpiderDebug.log("home", "home list empty, auto open first category key=%s tid=%s", getHome().getKey(), type.getTypeId());
+            loadingHomeCategory = true;
+            mAdapter.add("progress");
+            mViewModel.categoryContent(getHome().getKey(), type.getTypeId(), "1", true, new java.util.HashMap<>());
+            return;
+        }
+        loadingHomeCategory = false;
         Style style = result.getStyle(getHome().getStyle());
         if (style.isList()) mAdapter.addAll(mAdapter.size(), result.getList());
         else addGrid(result.getList(), style);
     }
 
-    private void addGrid(List<Vod> items, Style style) {
-        List<ListRow> rows = new ArrayList<>();
-        if (mVodPresenter == null || !mVodPresenter.matches(style)) mVodPresenter = new VodPresenter(this, style);
-        for (List<Vod> part : Lists.partition(items, Product.getColumn(style))) rows.add(createVideoRow(part));
-        mAdapter.addAll(mAdapter.size(), rows);
+    private void clearRecommendRows() {
+        mAdapter.remove("progress");
+        int index = getRecommendIndex();
+        if (mAdapter.size() > index) mAdapter.removeItems(index, mAdapter.size() - index);
     }
 
-    private ListRow createVideoRow(List<Vod> items) {
-        ArrayObjectAdapter adapter = new ArrayObjectAdapter(mVodPresenter);
-        adapter.addAll(0, items);
-        return new ListRow(adapter);
+    private void addGrid(List<Vod> items, Style style) {
+        List<ListRow> rows = new ArrayList<>();
+        VodPresenter presenter = new VodPresenter(this, style);
+        for (List<Vod> part : Lists.partition(items, Product.getColumn(style))) {
+            ArrayObjectAdapter adapter = new ArrayObjectAdapter(presenter);
+            adapter.addAll(0, part);
+            rows.add(new ListRow(adapter));
+        }
+        mAdapter.addAll(mAdapter.size(), rows);
     }
 
     private void setFunc() {
         List<Func> items = new ArrayList<>();
-        items.add(Func.create(R.string.home_vod));
         if (LiveConfig.hasUrl()) items.add(Func.create(R.string.home_live));
         items.add(Func.create(R.string.home_search));
         items.add(Func.create(R.string.home_keep));
@@ -355,7 +492,7 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
 
     private void clearHistory() {
         mAdapter.removeItems(getHistoryIndex(), 1);
-        History.clear(VodConfig.getCid());
+        History.deleteAndSync(VodConfig.getCid());
         mPresenter.setDelete(false);
         mHistoryAdapter.clear();
     }
@@ -393,8 +530,14 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
     public void onRefreshEvent(RefreshEvent event) {
         switch (event.getType()) {
             case HOME:
-                getVideo();
                 setTitle();
+                SpiderDebug.log("site-dialog", "home refresh start key=%s homePage=%s", getHome().getKey(), getHome().hasHomePage());
+                if (mWeb != null && mWeb.isVisible()) {
+                    if (!mWeb.load(getHome(), true)) getVideo(true);
+                } else {
+                    getVideo();
+                }
+                SpiderDebug.log("site-dialog", "home refresh end key=%s", getHome().getKey());
                 break;
             case HISTORY:
                 getHistory();
@@ -404,12 +547,6 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
                 getHistory(true);
                 break;
         }
-    }
-
-    @Subscribe(threadMode = ThreadMode.MAIN)
-    public void onHomeContent(RefreshEvent.HomeContent event) {
-        Site site = getHome();
-        if (event.matchesSite(site.getKey())) mViewModel.refreshHomeContent(site);
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
@@ -426,8 +563,11 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onCastEvent(CastEvent event) {
-        if (VodConfig.get().getConfig().equals(event.config())) VideoActivity.cast(this, event.history());
-        else VodConfig.load(event.config(), getCallback(event));
+        if (VodConfig.get().getConfig().equals(event.config())) {
+            VideoActivity.cast(this, event.history().save(VodConfig.getCid()));
+        } else {
+            VodConfig.load(event.config(), getCallback(event));
+        }
     }
 
     private Callback getCallback(CastEvent event) {
@@ -446,19 +586,36 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
 
     @Override
     public void onItemClick(Func item) {
-        if (item.getResId() == R.string.home_vod) VodActivity.start(this, mResult);
-        else if (item.getResId() == R.string.home_live) LiveActivity.start(this);
+        if (item.getResId() == R.string.home_live) LiveActivity.start(this);
         else if (item.getResId() == R.string.home_keep) KeepActivity.start(this);
-        else if (item.getResId() == R.string.home_push) LocalConnectDialog.show(this, "push");
+        else if (item.getResId() == R.string.home_push) PushActivity.start(this);
         else if (item.getResId() == R.string.home_search) SearchActivity.start(this);
         else if (item.getResId() == R.string.home_setting) SettingActivity.start(this);
+    }
+
+    @Override
+    public boolean onLongClick(Func item) {
+        if (item.getResId() != R.string.home_search) return false;
+        SearchActivity.start(this, "", getHome().getKey());
+        return true;
+    }
+
+    @Override
+    public void onItemClick(Class item) {
+        Result result = mHomeResult == null || mHomeResult.getTypes().isEmpty() ? mResult : mHomeResult;
+        VodActivity.start(this, getHome().getKey(), result, mTypeAdapter.indexOf(item));
+    }
+
+    @Override
+    public void onRefresh(Class item) {
+        onItemClick(item);
     }
 
     @Override
     public void onItemClick(Vod item) {
         if (item.isAction()) mViewModel.action(getHome().getKey(), item.getAction());
         else if (getHome().isIndex()) CollectActivity.start(this, item.getName());
-        else VideoActivity.start(this, getHome().getKey(), item, null);
+        else VideoActivity.start(this, getHome().getKey(), item.getId(), item.getName(), item.getPic());
     }
 
     @Override
@@ -470,12 +627,12 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
 
     @Override
     public void onItemClick(History item) {
-        VideoActivity.start(this, item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
+        VideoActivity.start(this, item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic(), null, item.getWallPic());
     }
 
     @Override
     public void onItemDelete(History item) {
-        mHistoryAdapter.remove(item.delete());
+        mHistoryAdapter.remove(item.deleteAndSync());
         if (mHistoryAdapter.size() > 0) return;
         mAdapter.removeItems(getHistoryIndex(), 1);
         mPresenter.setDelete(false);
@@ -490,69 +647,262 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
 
     @Override
     public void showDialog() {
+        long start = System.currentTimeMillis();
+        SpiderDebug.log("site-dialog", "open requested cost=%sms", System.currentTimeMillis() - App.time());
         SiteDialog.create().show(this);
+        SpiderDebug.log("site-dialog", "show returned delay=%sms", System.currentTimeMillis() - start);
     }
 
     @Override
     public void onRefresh() {
-        getVideo();
+        if (mWeb != null && mWeb.isVisible()) mWeb.reload();
+        else getVideo();
+    }
+
+    @Override
+    public void reloadConfig() {
+        VodConfig.get().clear().config(getConfig()).load(new Callback() {
+            @Override
+            public void start() {
+                mBinding.progressLayout.showProgress();
+            }
+
+            @Override
+            public void success() {
+                showContent();
+            }
+
+            @Override
+            public void error(String msg) {
+                Notify.show(msg);
+                showContent();
+            }
+        });
     }
 
     @Override
     public void setSite(Site item) {
+        SpiderDebug.log("site-dialog", "set site key=%s name=%s homePage=%s", item.getKey(), item.getName(), item.hasHomePage());
         VodConfig.get().setHome(item);
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (KeyUtil.isMenuKey(event)) showDialog();
-        if (KeyUtil.isActionDown(event) & KeyUtil.isDownKey(event) && getCurrentFocus() == mBinding.title) return mBinding.recycler.getChildAt(0).requestFocus();
+        if (KeyUtil.isMenuKey(event)) {
+            showDialog();
+            return true;
+        }
+        if (mWeb != null && mWeb.isVisible()) {
+            if (KeyUtil.isBackKey(event)) {
+                if (KeyUtil.isActionUp(event)) onBackInvoked();
+                return true;
+            }
+            if (mBinding.toolbar.hasFocus()) {
+                if (KeyUtil.isActionDown(event) && KeyUtil.isDownKey(event)) return requestWebFocus();
+                return super.dispatchKeyEvent(event);
+            }
+            if (KeyUtil.isUpKey(event) && isToolbarVisible()) return super.dispatchKeyEvent(event);
+            if (mWeb.dispatchKeyEvent(event)) return true;
+            return super.dispatchKeyEvent(event);
+        }
+        if (KeyUtil.isActionDown(event) & KeyUtil.isUpKey(event) && mBinding.typeRecycler.hasFocus()) return requestTitleFocus();
+        if (KeyUtil.isActionDown(event) & KeyUtil.isDownKey(event) && mBinding.typeRecycler.hasFocus()) return requestContentFocus();
+        if (KeyUtil.isActionDown(event) & KeyUtil.isUpKey(event) && mBinding.recycler.hasFocus() && mBinding.typeRecycler.getVisibility() == View.VISIBLE) updateToolbarVisibility(true);
+        if (KeyUtil.isActionDown(event) & KeyUtil.isDownKey(event) && getCurrentFocus() == mBinding.title) return requestHomeFocus();
         return super.dispatchKeyEvent(event);
+    }
+
+    private boolean requestTitleFocus() {
+        updateToolbarVisibility(true);
+        mBinding.title.setFocusable(true);
+        return mBinding.title.requestFocus();
+    }
+
+    private boolean requestHomeFocus() {
+        if (mBinding.typeRecycler.getVisibility() == View.VISIBLE) return mBinding.typeRecycler.requestFocus();
+        return requestContentFocus();
+    }
+
+    private boolean requestWebFocus() {
+        return mWeb != null && mWeb.isVisible() && mWeb.requestFocus("toolbar-down");
+    }
+
+    private boolean requestContentFocus() {
+        if (mBinding.recycler.getVisibility() != View.VISIBLE || mBinding.recycler.getChildCount() == 0) return false;
+        View child = mBinding.recycler.getFocusedChild();
+        if (child == null) child = mBinding.recycler.getChildAt(0);
+        return child != null && child.requestFocus();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         mClock.start();
+        if (mWeb != null) mWeb.onResume();
     }
 
     @Override
     protected void onPause() {
+        if (mWeb != null) mWeb.onPause();
         super.onPause();
         mClock.stop();
     }
 
     @Override
     protected void onBackInvoked() {
-        if (mBinding.progressLayout.isProgress()) {
+        if (mWeb != null && mWeb.isVisible() && mWeb.handleBack()) {
+            return;
+        } else if (mWeb != null && mWeb.isVisible() && consumeTvFullscreenBack()) {
+            return;
+        } else if (mWeb != null && mWeb.isVisible()) {
+            exitHome();
+            return;
+        } else if (mBinding.progressLayout.isProgress()) {
             showContent();
         } else if (mPresenter.isDelete()) {
             setHistoryDelete(false);
         } else if (mBinding.recycler.getSelectedPosition() != 0) {
             mBinding.recycler.scrollToPosition(0);
         } else {
-            if (PlaybackService.isRunning()) Util.moveToBackground(this);
-            else super.onBackInvoked();
+            exitHome();
         }
+    }
+
+    private boolean consumeTvFullscreenBack() {
+        if (!TV_FULL.equals(webChromeMode) && !TV_TOOLBAR_HIDDEN.equals(webChromeMode)) return false;
+        applyTvChrome(TV_NORMAL);
+        requestTitleFocus();
+        return true;
+    }
+
+    private void exitHome() {
+        ExitConfirmDialog.create(this::confirmExitHome).show(this);
+    }
+
+    private void confirmExitHome() {
+        if (PlaybackService.isRunning()) Util.moveToBackground(this);
+        else super.onBackInvoked();
     }
 
     @Override
     protected void onDestroy() {
-        if (--instanceCount == 0 && !isChangingConfigurations()) {
-            BackupManager.backup();
-            releaseResources();
-        }
-        super.onDestroy();
-    }
-
-    public static void releaseResources() {
-        if (isRunning() || PlaybackService.isRunning()) return;
-        DLNARendererService.stop(App.get());
+        if (mWeb != null) mWeb.destroy();
+        DLNARendererService.stop(this);
         LiveConfig.get().clear();
-        VodConfig.get().destroy();
+        VodConfig.get().clear();
+        AppDatabase.backup();
         OkHttp.get().clear();
         Source.get().exit();
         Server.get().stop();
-        NodeRuntime.get().releaseIfUnused();
+        super.onDestroy();
     }
+
+    @Override
+    public void onWebLoading() {
+        showWebOverlay();
+        mBinding.progressLayout.showProgress();
+    }
+
+    @Override
+    public void onWebReady() {
+        showWebOverlay();
+        mBinding.progressLayout.showContent();
+        mBinding.typeRecycler.setVisibility(View.GONE);
+        mBinding.recycler.setVisibility(View.GONE);
+    }
+
+    @Override
+    public void onWebError() {
+        applyTvChrome(TV_NORMAL);
+        if (mWeb != null) mWeb.hide();
+        hideWebOverlay();
+        mBinding.recycler.setVisibility(View.VISIBLE);
+        getVideo(true);
+    }
+
+    @Override
+    public void setToolbar(boolean visible) {
+        if (!Setting.isWebHomeFullscreen()) {
+            applyTvChrome(TV_NORMAL);
+            return;
+        }
+        applyTvChrome(visible ? webDefaultChromeMode : TV_TOOLBAR_HIDDEN);
+    }
+
+    @Override
+    public void applyDefaultChrome(Site site) {
+        if (!Setting.isWebHomeFullscreen()) {
+            webDefaultChromeMode = TV_NORMAL;
+            applyTvChrome(TV_NORMAL);
+            return;
+        }
+        webDefaultChromeMode = tvDefaultMode(site == null ? "" : site.getChromeMode());
+        applyTvChrome(webDefaultChromeMode);
+    }
+
+    @Override
+    public void setChrome(JsonObject payload) {
+        if (!Setting.isWebHomeFullscreen()) {
+            applyTvChrome(TV_NORMAL);
+            return;
+        }
+        applyTvChrome(tvRuntimeMode(Json.safeString(payload, "mode")));
+    }
+
+    @Override
+    public void restoreChrome() {
+        if (!Setting.isWebHomeFullscreen()) {
+            applyTvChrome(TV_NORMAL);
+            return;
+        }
+        applyTvChrome(webDefaultChromeMode);
+    }
+
+    @Override
+    public WebHomeViewport getViewport() {
+        return tvViewport(webChromeMode);
+    }
+
+    @Override
+    public void openVod() {
+        applyTvChrome(TV_NORMAL);
+        if (mWeb != null) mWeb.hide();
+        hideWebOverlay();
+        getVideo(true);
+    }
+
+    @Override
+    public void openSetting() {
+        SettingActivity.start(this);
+    }
+
+    private void applyTvChrome(String mode) {
+        webChromeMode = mode;
+        webToolbarVisible = TV_NORMAL.equals(mode) || TV_OVERLAY.equals(mode);
+        updateToolbarVisibility(webToolbarVisible);
+        syncWebOverlayLayout();
+        if (mWeb != null) mWeb.setViewport(tvViewport(mode));
+    }
+
+    private String tvDefaultMode(String mode) {
+        return tvMode(mode, TV_FULL);
+    }
+
+    private String tvRuntimeMode(String mode) {
+        return tvMode(mode, webChromeMode);
+    }
+
+    private String tvMode(String mode, String fallback) {
+        String value = TextUtils.isEmpty(mode) ? "" : mode.trim().toLowerCase(Locale.ROOT);
+        if (TV_NORMAL.equals(value) || "normal".equals(value)) return TV_NORMAL;
+        if (TV_TOOLBAR_HIDDEN.equals(value)) return TV_TOOLBAR_HIDDEN;
+        if (TV_OVERLAY.equals(value)) return TV_OVERLAY;
+        if (TV_FULL.equals(value) || "edge".equals(value) || "immersive".equals(value)) return TV_FULL;
+        return fallback;
+    }
+
+    private WebHomeViewport tvViewport(String mode) {
+        return WebHomeViewport.fixed(ResUtil.dp2px(28), ResUtil.dp2px(48), ResUtil.dp2px(28), ResUtil.dp2px(48), mode);
+    }
+
 }

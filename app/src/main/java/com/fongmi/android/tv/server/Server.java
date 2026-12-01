@@ -1,14 +1,17 @@
 package com.fongmi.android.tv.server;
 
 import com.fongmi.android.tv.service.PlaybackService;
+import com.fongmi.android.tv.player.PlaybackRouteRegistry;
+import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.Proxy;
-import com.github.catvod.utils.Task;
 import com.github.catvod.utils.Util;
 
 public class Server {
 
     private volatile PlaybackService service;
     private volatile Nano nano;
+    private volatile boolean manage;
+    private PlaybackRouteRegistry.Registration routeRegistration;
 
     private static class Loader {
         static volatile Server INSTANCE = new Server();
@@ -26,12 +29,16 @@ public class Server {
         this.service = service;
     }
 
+    public boolean isRunning() {
+        return nano != null;
+    }
+
     public String getAddress() {
         return getAddress(false);
     }
 
-    public String getPageAddress(String tab) {
-        return getAddress(false) + "/?tab=" + tab;
+    public String getAddress(int tab) {
+        return getAddress(false) + "?tab=" + tab;
     }
 
     public String getAddress(String path) {
@@ -42,34 +49,41 @@ public class Server {
         return "http://" + (local ? "127.0.0.1" : Util.getIp()) + ":" + Proxy.getPort();
     }
 
-    public synchronized boolean start() {
-        if (nano != null) return true;
-        for (int i = 9978; i < 9999; i++) if (start(i)) return true;
-        return false;
+    public synchronized void startManage() {
+        manage = true;
+        start();
     }
 
-    private boolean start(int port) {
-        try {
-            nano = new Nano(port, this);
-            nano.start(500);
-            Proxy.set(port);
-            return true;
-        } catch (Throwable e) {
-            if (nano != null) nano.stop();
-            nano = null;
-            return false;
+    public synchronized void stopManage() {
+        manage = false;
+        if (service == null) stop();
+    }
+
+    public synchronized void start() {
+        if (nano != null) return;
+        for (int i = 9978; i < 9999; i++) {
+            try {
+                nano = new Nano(i);
+                nano.start(500);
+                Proxy.set(i);
+                if (routeRegistration != null) routeRegistration.close();
+                routeRegistration = PlaybackRouteRegistry.registerAppService(i, PlaybackRouteRegistry.AppOwner.MAIN_SERVER);
+                break;
+            } catch (Throwable e) {
+                nano = null;
+            }
         }
     }
 
-    boolean isCurrent(Nano current) {
-        return nano == current;
-    }
-
-    public synchronized void stop() {
-        LogSession.get().stop();
-        Nano current = nano;
-        service = null;
-        nano = null;
-        if (current != null) Task.execute(current::stop);
+    public void stop() {
+        Task.execute(() -> {
+            synchronized (this) {
+                if (manage || service != null) return;
+                if (nano != null) nano.stop();
+                nano = null;
+                if (routeRegistration != null) routeRegistration.close();
+                routeRegistration = null;
+            }
+        });
     }
 }

@@ -6,10 +6,114 @@
     android:orientation="vertical">
 
     <androidx.appcompat.widget.LinearLayoutCompat
-        style="@style/PlaybackDialogFirstRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="4dp">
+
+        <com.google.android.material.textview.MaterialTextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/danmaku_display_rows"
+            android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/lineCountValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorPrimary" />
+
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
+    <com.google.android.material.slider.Slider
+        android:id="@+id/lineCountSlider"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:stepSize="1"
+        android:valueFrom="1"
+        android:valueTo="5"
+        app:tickVisible="true" />
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="4dp">
+
+        <com.google.android.material.textview.MaterialTextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/danmaku_scroll_gap_ratio"
+            android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/scrollGapValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorPrimary" />
+
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
+    <com.google.android.material.slider.Slider
+        android:id="@+id/scrollGapSlider"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:stepSize="0.1"
+        android:valueFrom="0"
+        android:valueTo="5.0"
+        app:tickVisible="false" />
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="4dp">
+
+        <com.google.android.material.textview.MaterialTextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/danmaku_line_spacing"
+            android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/lineSpacingValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorPrimary" />
+
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
+    <com.google.android.material.slider.Slider
+        android:id="@+id/lineSpacingSlider"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:stepSize="0.1"
+        android:valueFrom="1.0"
+        android:valueTo="2.0"
+        app:tickVisible="false" />
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="4dp">
 
         <com.google.android.material.textview.MaterialTextView
             android:layout_width="0dp"
@@ -18,43 +122,12 @@
             android:text="@string/danmaku_text_bold"
             android:textAppearance="?attr/textAppearanceBodyLarge" />
 
-        <FrameLayout style="@style/PlaybackDialogSwitchContainer">
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/textBoldSwitch"
-                style="@style/PlaybackDialogSwitch" />
-
-        </FrameLayout>
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/textBoldSwitch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
-
-    <com.google.android.material.textview.MaterialTextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp"
-        android:text="@string/playback_font"
-        android:textAppearance="?attr/textAppearanceBodyLarge" />
-
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:fillViewport="false"
-        android:focusable="false"
-        android:scrollbars="none">
-
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/fontGroup"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            app:chipSpacingVertical="0dp"
-            app:selectionRequired="true"
-            app:singleLine="true"
-            app:singleSelection="true" />
-
-    </HorizontalScrollView>
 
     <androidx.appcompat.widget.LinearLayoutCompat
         android:layout_width="match_parent"
@@ -62,8 +135,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp">
+        android:paddingTop="4dp">
 
         <com.google.android.material.textview.MaterialTextView
             android:layout_width="0dp"
@@ -86,7 +158,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="12dp"
-        android:focusable="true"
         android:stepSize="0.1"
         android:valueFrom="0.5"
         android:valueTo="3.0"
@@ -98,8 +169,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp">
+        android:paddingTop="4dp">
 
         <com.google.android.material.textview.MaterialTextView
             android:layout_width="0dp"
@@ -122,7 +192,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="12dp"
-        android:focusable="true"
         android:stepSize="0.05"
         android:valueFrom="0"
         android:valueTo="0.9"
@@ -132,49 +201,66 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp"
+        android:paddingTop="4dp"
         android:text="@string/danmaku_style_mode"
         android:textAppearance="?attr/textAppearanceBodyLarge" />
 
-    <com.google.android.material.chip.ChipGroup
+    <androidx.appcompat.widget.LinearLayoutCompat
         android:id="@+id/styleChipGroup"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="40dp"
+        android:layout_marginTop="8dp"
         android:paddingHorizontal="24dp"
-        app:chipSpacingVertical="0dp"
-        app:selectionRequired="true"
-        app:singleSelection="true">
+        android:orientation="horizontal">
 
-        <com.google.android.material.chip.Chip
+        <com.google.android.material.textview.MaterialTextView
             android:id="@+id/styleNone"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/danmaku_style_none" />
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/selector_control_sheet_button"
+            android:gravity="center"
+            android:text="@string/danmaku_style_none"
+            android:textColor="@color/selector_control_sheet_text"
+            android:textSize="14sp" />
 
-        <com.google.android.material.chip.Chip
+        <com.google.android.material.textview.MaterialTextView
             android:id="@+id/styleShadow"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/danmaku_style_shadow" />
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/selector_control_sheet_button"
+            android:gravity="center"
+            android:text="@string/danmaku_style_shadow"
+            android:textColor="@color/selector_control_sheet_text"
+            android:textSize="14sp" />
 
-        <com.google.android.material.chip.Chip
+        <com.google.android.material.textview.MaterialTextView
             android:id="@+id/styleStroke"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/danmaku_style_stroke" />
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/selector_control_sheet_button"
+            android:gravity="center"
+            android:text="@string/danmaku_style_stroke"
+            android:textColor="@color/selector_control_sheet_text"
+            android:textSize="14sp" />
 
-        <com.google.android.material.chip.Chip
+        <com.google.android.material.textview.MaterialTextView
             android:id="@+id/styleProjection"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/danmaku_style_projection" />
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/selector_control_sheet_button"
+            android:gravity="center"
+            android:text="@string/danmaku_style_projection"
+            android:textColor="@color/selector_control_sheet_text"
+            android:textSize="14sp" />
 
-    </com.google.android.material.chip.ChipGroup>
+    </androidx.appcompat.widget.LinearLayoutCompat>
 
     <androidx.appcompat.widget.LinearLayoutCompat
         android:id="@+id/shadowAlphaRow"
@@ -183,8 +269,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp"
+        android:paddingTop="4dp"
         android:visibility="gone">
 
         <com.google.android.material.textview.MaterialTextView
@@ -208,7 +293,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="12dp"
-        android:focusable="true"
         android:stepSize="0.05"
         android:valueFrom="0"
         android:valueTo="0.9"
@@ -222,8 +306,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp"
+        android:paddingTop="4dp"
         android:visibility="gone">
 
         <com.google.android.material.textview.MaterialTextView
@@ -247,7 +330,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="12dp"
-        android:focusable="true"
         android:stepSize="0.01"
         android:valueFrom="0.05"
         android:valueTo="0.3"
@@ -261,8 +343,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp"
+        android:paddingTop="4dp"
         android:visibility="gone">
 
         <com.google.android.material.textview.MaterialTextView
@@ -286,7 +367,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="12dp"
-        android:focusable="true"
         android:stepSize="0.01"
         android:valueFrom="0.02"
         android:valueTo="0.15"
@@ -300,8 +380,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp"
+        android:paddingTop="4dp"
         android:visibility="gone">
 
         <com.google.android.material.textview.MaterialTextView
@@ -325,7 +404,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="12dp"
-        android:focusable="true"
         android:stepSize="0.01"
         android:valueFrom="0.02"
         android:valueTo="0.15"
@@ -339,8 +417,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp"
+        android:paddingTop="4dp"
         android:visibility="gone">
 
         <com.google.android.material.textview.MaterialTextView
@@ -364,7 +441,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="12dp"
-        android:focusable="true"
         android:stepSize="0.05"
         android:valueFrom="0"
         android:valueTo="0.9"
@@ -375,42 +451,54 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp"
+        android:paddingTop="4dp"
         android:text="@string/danmaku_color_mode"
         android:textAppearance="?attr/textAppearanceBodyLarge" />
 
-    <com.google.android.material.chip.ChipGroup
+    <androidx.appcompat.widget.LinearLayoutCompat
         android:id="@+id/colorChipGroup"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="40dp"
+        android:layout_marginTop="8dp"
         android:paddingHorizontal="24dp"
-        app:chipSpacingVertical="0dp"
-        app:selectionRequired="true"
-        app:singleSelection="true">
+        android:orientation="horizontal">
 
-        <com.google.android.material.chip.Chip
+        <com.google.android.material.textview.MaterialTextView
             android:id="@+id/colorDefault"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/danmaku_color_default" />
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/selector_control_sheet_button"
+            android:gravity="center"
+            android:text="@string/danmaku_color_default"
+            android:textColor="@color/selector_control_sheet_text"
+            android:textSize="14sp" />
 
-        <com.google.android.material.chip.Chip
+        <com.google.android.material.textview.MaterialTextView
             android:id="@+id/colorColorful"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/danmaku_color_colorful" />
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/selector_control_sheet_button"
+            android:gravity="center"
+            android:text="@string/danmaku_color_colorful"
+            android:textColor="@color/selector_control_sheet_text"
+            android:textSize="14sp" />
 
-        <com.google.android.material.chip.Chip
+        <com.google.android.material.textview.MaterialTextView
             android:id="@+id/colorGradient"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/danmaku_color_gradient" />
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/selector_control_sheet_button"
+            android:gravity="center"
+            android:text="@string/danmaku_color_gradient"
+            android:textColor="@color/selector_control_sheet_text"
+            android:textSize="14sp" />
 
-    </com.google.android.material.chip.ChipGroup>
+    </androidx.appcompat.widget.LinearLayoutCompat>
 
     <com.google.android.material.textview.MaterialTextView
         android:id="@+id/colorOverrideHint"

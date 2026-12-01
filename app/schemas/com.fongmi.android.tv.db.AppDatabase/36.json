@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 36,
-    "identityHash": "3a129a1617db0b76139c11f5f5556720",
+    "identityHash": "fc338ef193d9d86903aefaf172d8f260",
     "entities": [
       {
         "tableName": "Keep",
@@ -120,7 +120,7 @@
       },
       {
         "tableName": "Track",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` INTEGER NOT NULL, `role` INTEGER NOT NULL, `ordinal` INTEGER NOT NULL, `key` TEXT, `name` TEXT, `format` TEXT, `label` TEXT, `language` TEXT, `mimeType` TEXT, `selected` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` INTEGER NOT NULL, `key` TEXT, `name` TEXT, `format` TEXT, `selected` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -131,18 +131,6 @@
           {
             "fieldPath": "type",
             "columnName": "type",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "role",
-            "columnName": "role",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "ordinal",
-            "columnName": "ordinal",
             "affinity": "INTEGER",
             "notNull": true
           },
@@ -162,21 +150,6 @@
             "affinity": "TEXT"
           },
           {
-            "fieldPath": "label",
-            "columnName": "label",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "language",
-            "columnName": "language",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "mimeType",
-            "columnName": "mimeType",
-            "affinity": "TEXT"
-          },
-          {
             "fieldPath": "selected",
             "columnName": "selected",
             "affinity": "INTEGER",
@@ -191,15 +164,14 @@
         },
         "indices": [
           {
-            "name": "index_Track_key_type_role",
+            "name": "index_Track_key_type",
             "unique": true,
             "columnNames": [
               "key",
-              "type",
-              "role"
+              "type"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_Track_key_type_role` ON `${TABLE_NAME}` (`key`, `type`, `role`)"
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_Track_key_type` ON `${TABLE_NAME}` (`key`, `type`)"
           }
         ]
       },
@@ -327,7 +299,7 @@
       },
       {
         "tableName": "History",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `vodPic` TEXT, `vodName` TEXT, `vodFlag` TEXT, `vodRemarks` TEXT, `episodeUrl` TEXT, `revSort` INTEGER NOT NULL, `revPlay` INTEGER NOT NULL, `createTime` INTEGER NOT NULL, `opening` INTEGER NOT NULL, `ending` INTEGER NOT NULL, `position` INTEGER NOT NULL, `duration` INTEGER NOT NULL, `speed` REAL NOT NULL, `scale` INTEGER NOT NULL, `cid` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `vodPic` TEXT, `wallPic` TEXT, `vodName` TEXT, `vodFlag` TEXT, `vodRemarks` TEXT, `episodeUrl` TEXT, `revSort` INTEGER NOT NULL, `revPlay` INTEGER NOT NULL, `createTime` INTEGER NOT NULL, `opening` INTEGER NOT NULL, `ending` INTEGER NOT NULL, `position` INTEGER NOT NULL, `duration` INTEGER NOT NULL, `speed` REAL NOT NULL, `scale` INTEGER NOT NULL, `cid` INTEGER NOT NULL, PRIMARY KEY(`key`))",
         "fields": [
           {
             "fieldPath": "key",
@@ -338,6 +310,11 @@
           {
             "fieldPath": "vodPic",
             "columnName": "vodPic",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "wallPic",
+            "columnName": "wallPic",
             "affinity": "TEXT"
           },
           {
@@ -431,7 +408,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3a129a1617db0b76139c11f5f5556720')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'fc338ef193d9d86903aefaf172d8f260')"
     ]
   }
 }

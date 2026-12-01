@@ -1,6 +1,6 @@
 # 星夏 TV（XingXiaTV）
 
-面向 Android TV / 电视盒子 / 手机的播放器。本项目以 **FongMi/TV** 为底座，移植 **Summer TV** 的播放体验技术（HLS 强证据去广告、本机质量统计排序、探源优选），并预置一份默认配置做到开箱即用，同时**保留完整的设置与自定义配置入口**——既不用折腾，也能按自己的意愿更换。
+面向 Android TV / 电视盒子 / 手机的播放器。本项目以 **webhtv**（FongMi/TV 的分支）为底座，移植 **Summer TV** 的播放体验技术（HLS 强证据去广告、本机质量统计排序、探源优选），并预置一份默认配置做到开箱即用，同时**保留完整的设置与自定义配置入口**——既不用折腾，也能按自己的意愿更换。
 
 > 本项目仅提供播放器、播放控制与配置管理能力，不生产、不存储、不上传、不分发任何影视内容。所有点播、直播、解析内容均来自使用者配置的第三方接口，由第三方独立运营，本项目不对其内容、可用性与合法性作任何保证或背书。使用者应自行确认所用配置与内容源的合法性并承担相应责任。
 
@@ -8,7 +8,8 @@
 
 本项目站在三位上游的肩膀上，特此致谢：
 
-- **[FongMi/TV](https://github.com/FongMi/TV)**（作者 FongMi）——本项目的底座。四年持续维护的 TVBox 生态主流分支，电视/手机双端、弹幕、字幕、DLNA 投放与接收、记录同步等完整能力均来自它。GPL-3.0。
+- **[webhtv](https://github.com/webhtv/webhtv)**——本项目的直接底座。它是 FongMi/TV 的分支，补齐了可公开构建所需的全部组件（定制版 Media3 等），并持续演进网盘播放、弹幕等能力。GPL-3.0。
+- **[FongMi/TV](https://github.com/FongMi/TV)**（作者 FongMi）——webhtv 的上游。四年持续维护的 TVBox 生态主流分支，电视/手机双端、弹幕、字幕、DLNA 投放与接收、记录同步等完整能力均源自它。GPL-3.0。注：FongMi/TV 5.9.0 的公开源码依赖作者未公开的私有播放器组件，无法直接公开构建，故本项目改用 webhtv 作为底座，特此说明并致谢。
 - **[Summer TV](https://github.com/10000ge10000/Summer-Tv)**（作者 10000ge10000）——本项目移植的播放体验技术来源：HLS 插播广告强证据切除、本机播放质量统计与站点排序、探源优选与"仅看可播"。其"能播优先"的产品思路给了我们很大启发。AGPL-3.0。
 - **[CatVodTVOfficial/TVBoxOSC](https://github.com/CatVodTVOfficial/TVBoxOSC)** 与 **[takagen99/Box](https://github.com/takagen99/Box)**——FongMi 与 Summer 共同的源头，TVBox 生态的起点。
 

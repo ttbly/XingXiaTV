@@ -1,14 +1,18 @@
 package com.fongmi.android.tv.ui.dialog;
 
+import android.app.Dialog;
 import android.content.DialogInterface;
+import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.inputmethod.EditorInfo;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.R;
-import com.fongmi.android.tv.databinding.DialogSingleInputBinding;
+import com.fongmi.android.tv.databinding.DialogUaBinding;
 import com.fongmi.android.tv.impl.UaListener;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.custom.CustomTextListener;
@@ -16,7 +20,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 public class UaDialog extends BaseAlertDialog {
 
-    private DialogSingleInputBinding binding;
+    private DialogUaBinding binding;
     private boolean append = true;
 
     public static void show(Fragment fragment) {
@@ -24,8 +28,17 @@ public class UaDialog extends BaseAlertDialog {
     }
 
     @Override
+    @NonNull
+    public Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
+        Dialog dialog = LightDialog.create(requireContext(), getString(R.string.player_ua), getBinding().getRoot(), getString(R.string.dialog_positive), view -> onPositive(null, 0), getString(R.string.dialog_negative), view -> dismiss());
+        initView();
+        initEvent();
+        return dialog;
+    }
+
+    @Override
     protected ViewBinding getBinding() {
-        return binding = DialogSingleInputBinding.inflate(getLayoutInflater());
+        return binding = DialogUaBinding.inflate(getLayoutInflater());
     }
 
     @Override

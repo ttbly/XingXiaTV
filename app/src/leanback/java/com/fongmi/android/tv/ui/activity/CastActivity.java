@@ -13,7 +13,7 @@ import android.view.View;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
-import androidx.media3.ui.PlayerSeekView;
+import androidx.media3.common.VideoSize;
 import androidx.media3.ui.PlayerView;
 import androidx.viewbinding.ViewBinding;
 
@@ -24,15 +24,15 @@ import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.databinding.ActivityCastBinding;
 import com.fongmi.android.tv.dlna.CastAction;
 import com.fongmi.android.tv.event.RefreshEvent;
-import com.fongmi.android.tv.playback.PlaybackAction;
-import com.fongmi.android.tv.player.media.MediaItemFactory;
+import com.fongmi.android.tv.player.PlayerHelper;
+import com.fongmi.android.tv.player.PlayerManager;
 import com.fongmi.android.tv.service.DLNARendererService;
 import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.setting.PlayerSetting;
-import com.fongmi.android.tv.ui.custom.VodInput;
-import com.fongmi.android.tv.ui.dialog.DecoderSettingDialog;
-import com.fongmi.android.tv.ui.dialog.PlayerEngineDialog;
-import com.fongmi.android.tv.ui.dialog.SpeedSettingDialog;
+import com.fongmi.android.tv.ui.custom.CustomKeyDownVod;
+import com.fongmi.android.tv.ui.custom.CustomSeekView;
+import com.fongmi.android.tv.ui.dialog.PlayerKernelDialog;
+import com.fongmi.android.tv.ui.dialog.SubtitleDialog;
 import com.fongmi.android.tv.ui.dialog.TrackDialog;
 import com.fongmi.android.tv.utils.Clock;
 import com.fongmi.android.tv.utils.KeyUtil;
@@ -43,19 +43,16 @@ import org.greenrobot.eventbus.Subscribe;
 import org.greenrobot.eventbus.ThreadMode;
 import org.jupnp.support.contentdirectory.DIDLParser;
 
-public class CastActivity extends PlaybackActivity implements VodInput.Listener {
+public class CastActivity extends PlaybackActivity implements CustomKeyDownVod.Listener, TrackDialog.Listener {
 
-    private final Object mDlnaOwner = new Object();
     private ActivityCastBinding mBinding;
     private DLNARendererService mRenderer;
-    private VodInput mInput;
+    private CustomKeyDownVod mKeyDown;
     private String mPlaybackKey;
     private CastAction mAction;
     private Runnable mR1;
     private Runnable mR2;
     private Clock mClock;
-    private boolean bound;
-    private boolean restoring;
     private long position;
     private int scale;
 
@@ -80,37 +77,40 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
     }
 
     @Override
-    protected PlayerView getPlayerView() {
-        return mBinding.player;
+    protected PlayerView getExoView() {
+        return mBinding.exo;
     }
 
     @Override
-    protected PlayerSeekView getSeekView() {
+    protected CustomSeekView getSeekView() {
         return mBinding.control.seek;
     }
 
     @Override
     protected void onServiceConnected() {
+        player().setDanmakuController(mBinding.exo.getDanmakuController());
+        setPlayerKernel();
+        setDecode();
+        mBinding.control.action.speed.setText(player().getSpeedText());
         setAction(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (!intent.hasExtra(CastAction.KEY_EXTRA)) return;
-        restoring = false;
         setIntent(intent);
-        setAction(intent);
+        if (mRenderer != null) mRenderer.setDlnaActive(true);
+        if (intent.hasExtra(CastAction.KEY_EXTRA)) setAction(intent);
+        else finish();
     }
 
     @Override
     protected void initView(Bundle savedInstanceState) {
         super.initView(savedInstanceState);
-        restoring = savedInstanceState != null;
-        bound = bindService(new Intent(this, DLNARendererService.class), mRendererConnection, Context.BIND_AUTO_CREATE);
+        bindService(new Intent(this, DLNARendererService.class), mRendererConnection, Context.BIND_AUTO_CREATE);
         mClock = Clock.create(mBinding.widget.clock);
-        mInput = VodInput.create(this, this);
-        mInput.setFullscreen(true);
+        mKeyDown = CustomKeyDownVod.create(this);
+        mKeyDown.setFull(true);
         mR1 = this::hideControl;
         mR2 = this::setTraffic;
         setVideoView();
@@ -119,25 +119,27 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
     @Override
     @SuppressLint("ClickableViewAccessibility")
     protected void initEvent() {
+        mBinding.control.action.speed.setUpListener(this::onSpeedAdd);
+        mBinding.control.action.speed.setDownListener(this::onSpeedSub);
+        mBinding.control.action.text.setUpListener(this::onSubtitleClick);
+        mBinding.control.action.text.setDownListener(this::onSubtitleClick);
         mBinding.control.action.text.setOnClickListener(this::onTrack);
         mBinding.control.action.audio.setOnClickListener(this::onTrack);
         mBinding.control.action.video.setOnClickListener(this::onTrack);
         mBinding.control.action.scale.setOnClickListener(view -> onScale());
         mBinding.control.action.speed.setOnClickListener(view -> onSpeed());
-        mBinding.control.action.speed.setUpListener(this::onSpeedAdd);
-        mBinding.control.action.speed.setDownListener(this::onSpeedSub);
         mBinding.control.action.reset.setOnClickListener(view -> onReset());
-        mBinding.control.action.player.setOnClickListener(view -> onPlayer());
-        mBinding.control.action.decoder.setOnClickListener(view -> onDecoder());
+        mBinding.control.action.player.setOnClickListener(view -> onPlayerKernel());
+        mBinding.control.action.player.setOnLongClickListener(view -> onChooseLong());
+        mBinding.control.action.decode.setOnClickListener(view -> onDecode());
         mBinding.control.action.speed.setOnLongClickListener(view -> onSpeedLong());
-        mBinding.video.setOnTouchListener((view, event) -> mInput.onTouchEvent(event));
+        mBinding.video.setOnTouchListener((view, event) -> mKeyDown.onTouchEvent(event));
     }
 
     private void setVideoView() {
-        setSeekNextFocusDown(R.id.reset);
         setScale(scale = PlayerSetting.getScale());
-        setActionFocusBoundary(mBinding.control.action.getRoot());
-        PlayerEngineDialog.setText(mBinding.control.action.player);
+        findViewById(R.id.timeBar).setNextFocusUpId(R.id.reset);
+        mBinding.control.action.reset.setText(ResUtil.getStringArray(R.array.select_reset)[0]);
     }
 
     private String getName() {
@@ -153,67 +155,59 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
         if (mAction == null) return;
         mBinding.widget.title.setText(getName());
         mBinding.widget.title.setSelected(true);
-        if (canRestorePlayback()) restorePlayback();
-        else startMedia();
-        restoring = false;
-    }
-
-    private boolean canRestorePlayback() {
-        return restoring && mAction.getCurrentURI().equals(player().getKey()) && !player().isEmpty();
-    }
-
-    private void restorePlayback() {
-        mPlaybackKey = mAction.getCurrentURI();
-        if (mRenderer != null) mRenderer.activateDlna(mDlnaOwner, mPlaybackKey);
-        setPlaybackMode();
-        setTrackVisible();
-        notifyPrepared();
-    }
-
-    private void startMedia() {
-        hideError();
-        hideControl();
-        player().setSpeed(1.0f);
-        player().setRepeatOne(false);
+        resetMedia();
         start();
     }
 
+    private void resetMedia() {
+        hideError();
+        hideControl();
+        mBinding.control.action.speed.setText(player().setSpeed(PlayerSetting.getDefaultSpeed()));
+        player().setRepeatOne(false);
+    }
+
     private void start() {
-        mInput.cancelSeek();
         mPlaybackKey = mAction.getCurrentURI();
-        if (mRenderer != null) mRenderer.activateDlna(mDlnaOwner, mPlaybackKey);
         startPlayer(mPlaybackKey, mAction.result(), false, Constant.TIMEOUT_PLAY, buildMetadata());
     }
 
-    private void setPlaybackMode() {
-        PlayerEngineDialog.setText(mBinding.control.action.player, player());
+    private void setDecode() {
+        mBinding.control.action.decode.setText(player().getDecodeText());
+    }
+
+    private void setPlayerKernel() {
+        mBinding.control.action.player.setText(player().getPlayerText());
     }
 
     private void setScale(int scale) {
-        mBinding.player.setResizeMode(PlayerSetting.getScaleMode(scale));
+        applyResizeMode(scale);
         mBinding.control.action.scale.setText(ResUtil.getStringArray(R.array.select_scale)[scale]);
     }
 
     private void onScale() {
-        scale = (scale + 1) % ResUtil.getStringArray(R.array.select_scale).length;
+        String[] array = ResUtil.getStringArray(R.array.select_scale);
+        scale = scale == array.length - 1 ? 0 : ++scale;
         setScale(scale);
     }
 
     private void onSpeed() {
-        SpeedSettingDialog.create().show(this);
-        hideControl();
+        mBinding.control.action.speed.setText(player().addSpeed());
+        PlayerSetting.putDefaultSpeed(player().getSpeed());
     }
 
     private void onSpeedAdd() {
-        PlaybackAction.adjustSpeed(player(), mBinding.widget.message, true);
+        mBinding.control.action.speed.setText(player().addSpeed(0.25f));
+        PlayerSetting.putDefaultSpeed(player().getSpeed());
     }
 
     private void onSpeedSub() {
-        PlaybackAction.adjustSpeed(player(), mBinding.widget.message, false);
+        mBinding.control.action.speed.setText(player().subSpeed(0.25f));
+        PlayerSetting.putDefaultSpeed(player().getSpeed());
     }
 
     private boolean onSpeedLong() {
-        PlaybackAction.toggleSpeed(player(), mBinding.widget.message);
+        mBinding.control.action.speed.setText(player().toggleSpeed());
+        PlayerSetting.putDefaultSpeed(player().getSpeed());
         return true;
     }
 
@@ -223,18 +217,38 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
         start();
     }
 
-    private void onPlayer() {
-        PlayerEngineDialog.show(this);
-        hideControl();
+    private void onChoose() {
+        PlayerHelper.choose(this, player().getUrl(), player().getHeaders(), player().isVod(), player().getPosition(), mBinding.widget.title.getText());
+        setRedirect(true);
     }
 
-    private void onDecoder() {
-        DecoderSettingDialog.create().show(this);
-        hideControl();
+    private boolean onChooseLong() {
+        onChoose();
+        return true;
+    }
+
+    private void onPlayerKernel() {
+        if (player().isEmpty()) return;
+        PlayerKernelDialog.show(this, player().getPlayerType(), this::switchPlayerKernel);
+    }
+
+    private void switchPlayerKernel(int type) {
+        if (player().isEmpty()) return;
+        position = player().getPosition();
+        player().switchPlayer(type);
+        setPlayerKernel();
+        setDecode();
+    }
+
+    private void onDecode() {
+        if (player().isEmpty()) return;
+        position = player().getPosition();
+        player().toggleDecode();
+        setDecode();
     }
 
     private void onTrack(View view) {
-        TrackDialog.create().type(Integer.parseInt(view.getTag().toString())).show(this);
+        TrackDialog.create().type(Integer.parseInt(view.getTag().toString())).player(player()).show(this);
         hideControl();
     }
 
@@ -244,9 +258,9 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
     }
 
     private void showProgress() {
-        hideCenter();
         mBinding.progress.getRoot().setVisibility(View.VISIBLE);
         App.post(mR2, 0);
+        hideCenter();
         hideError();
     }
 
@@ -257,7 +271,6 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
     }
 
     private void showError(String text) {
-        PlaybackAction.hideSpeedHint(mBinding.widget.message);
         mBinding.widget.error.setVisibility(View.VISIBLE);
         mBinding.widget.text.setText(text);
         hideProgress();
@@ -269,7 +282,6 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
     }
 
     private void showInfo() {
-        if (isVisible(mBinding.progress.getRoot())) return;
         mBinding.widget.top.setVisibility(View.VISIBLE);
         mBinding.widget.center.setVisibility(View.VISIBLE);
         mBinding.widget.duration.setText(player().getDurationTime());
@@ -282,7 +294,6 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
     }
 
     private void showControl() {
-        mInput.cancelSeek();
         mBinding.control.getRoot().setVisibility(View.VISIBLE);
         mBinding.control.action.reset.requestFocus();
         setR1Callback();
@@ -294,7 +305,7 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
     }
 
     private void hideCenter() {
-        mBinding.widget.statusIcon.setImageResource(R.drawable.ic_widget_play);
+        mBinding.widget.action.setImageResource(R.drawable.ic_widget_play);
         hideInfo();
     }
 
@@ -320,34 +331,31 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
     }
 
     private MediaMetadata buildMetadata() {
-        String title = mBinding.widget.title.getText().toString();
-        return MediaItemFactory.buildMetadata(title, "", "");
+        return PlayerManager.buildMetadata(mBinding.widget.title.getText().toString(), "", "");
     }
 
     private void onPaused() {
-        mInput.cancelSeek();
         controller().pause();
     }
 
     private void onPlay() {
-        mInput.cancelSeek();
         if (isEnded()) controller().seekTo(0);
         if (!player().isEmpty() && isIdle()) controller().prepare();
         controller().play();
     }
 
-    private void notifyPrepared() {
+    private void consumePendingSeek() {
         if (service() == null || player().isEmpty() || mRenderer == null) return;
-        mRenderer.onPrepared(mPlaybackKey);
+        long seekMs = mRenderer.consumePendingSeekMs();
+        if (seekMs >= 0) player().seekTo(seekMs);
     }
 
     private final ServiceConnection mRendererConnection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
-            if (!bound) return;
             mRenderer = ((DLNARendererService.LocalBinder) binder).getService();
-            mRenderer.activateDlna(mDlnaOwner, mPlaybackKey);
-            notifyPrepared();
+            mRenderer.setDlnaActive(true);
+            consumePendingSeek();
         }
 
         @Override
@@ -365,14 +373,9 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
 
     @Override
     protected void onPrepare() {
+        setDecode();
         setPosition();
-        setPlaybackMode();
-        notifyPrepared();
-    }
-
-    @Override
-    protected void onDecodeChanged() {
-        setPlaybackMode();
+        consumePendingSeek();
     }
 
     @Override
@@ -387,12 +390,6 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
         player().reset();
         player().stop();
         showError(msg);
-    }
-
-    @Override
-    protected boolean onRefresh() {
-        onReset();
-        return true;
     }
 
     @Override
@@ -423,59 +420,74 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
         mAction = next;
         mBinding.widget.title.setText(getName());
         mBinding.widget.title.setSelected(true);
-        startMedia();
+        resetMedia();
+        start();
+    }
+
+    @Override
+    protected void onSizeChanged(VideoSize size) {
+        applyResizeMode(scale);
+        mBinding.widget.size.setText(player().getSizeText());
+    }
+
+    @Override
+    protected void onSurfaceAttached() {
+        applyResizeMode(scale);
     }
 
     @Override
     protected void onPlayingChanged(boolean isPlaying) {
-        if (isPlaying) hideCenter();
-        else if (isPaused()) showInfo();
+        if (isPlaying) {
+            hideCenter();
+        } else if (isPaused()) {
+            showInfo();
+        }
     }
 
     @Override
-    public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
-        if (!playWhenReady && isOwner()) mInput.cancelSeek();
+    public void onSubtitleClick() {
+        SubtitleDialog.create().view(mBinding.exo.getSubtitleView()).player(player()).show(this);
+        App.post(this::hideControl, 100);
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getKeyCode() == KeyEvent.KEYCODE_MENU && KeyUtil.isActionDown(event)) mInput.cancelSeek();
         if (KeyUtil.isMenuKey(event)) onToggle();
         if (isVisible(mBinding.control.getRoot())) setR1Callback();
-        if (isGone(mBinding.control.getRoot()) && service() != null && mInput.onKeyEvent(event)) return true;
+        if (isGone(mBinding.control.getRoot()) && mKeyDown.hasEvent(event) && service() != null) return mKeyDown.onKeyDown(event);
         return super.dispatchKeyEvent(event);
     }
 
     @Override
     public void onSeeking(long time) {
         if (player().isEmpty()) return;
-        hideProgress();
         mBinding.widget.center.setVisibility(View.VISIBLE);
         mBinding.widget.duration.setText(player().getDurationTime());
         mBinding.widget.position.setText(player().getPositionTime(time));
-        mBinding.widget.statusIcon.setImageResource(time > 0 ? R.drawable.ic_widget_forward : R.drawable.ic_widget_rewind);
+        mBinding.widget.action.setImageResource(time > 0 ? R.drawable.ic_widget_forward : R.drawable.ic_widget_rewind);
+        hideProgress();
     }
 
     @Override
     public void onSeekEnd(long time) {
-        hideCenter();
-        if (!player().isEmpty()) seekTo(time);
+        if (player().isEmpty()) return;
+        mKeyDown.reset();
+        seekTo(time);
     }
 
     @Override
-    public void onSeekCancel() {
-        hideCenter();
+    public void onSpeedUp() {
+        if (!player().isPlaying()) return;
+        mBinding.widget.speed.setVisibility(View.VISIBLE);
+        mBinding.widget.speed.startAnimation(ResUtil.getAnim(R.anim.forward));
+        mBinding.control.action.speed.setText(player().setSpeed(PlayerSetting.getSpeed()));
     }
 
     @Override
-    public boolean onSpeedPressStart() {
-        if (!player().isPlaying()) return false;
-        return PlaybackAction.startSpeedPress(player(), mBinding.widget.message);
-    }
-
-    @Override
-    public void onSpeedPressEnd() {
-        PlaybackAction.endSpeedPress(player(), mBinding.widget.message);
+    public void onSpeedEnd() {
+        mBinding.widget.speed.clearAnimation();
+        mBinding.widget.speed.setVisibility(View.GONE);
+        mBinding.control.action.speed.setText(player().setSpeed(PlayerSetting.getDefaultSpeed()));
     }
 
     @Override
@@ -513,7 +525,6 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
 
     @Override
     protected void onStop() {
-        mInput.cancelSeek();
         super.onStop();
         if (PlayerSetting.isBackgroundOff()) mClock.stop();
     }
@@ -523,7 +534,6 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
         if (isVisible(mBinding.control.getRoot())) {
             hideControl();
         } else if (isVisible(mBinding.widget.center)) {
-            mInput.cancelSeek();
             hideCenter();
         } else {
             super.onBackInvoked();
@@ -531,15 +541,13 @@ public class CastActivity extends PlaybackActivity implements VodInput.Listener 
     }
 
     private void releaseRenderer() {
-        if (mRenderer != null && !isChangingConfigurations()) mRenderer.deactivateDlna(mDlnaOwner, mPlaybackKey);
-        if (bound) unbindService(mRendererConnection);
-        mRenderer = null;
-        bound = false;
+        if (mRenderer == null) return;
+        mRenderer.setDlnaActive(false);
+        unbindService(mRendererConnection);
     }
 
     @Override
     protected void onDestroy() {
-        mInput.cancelSeek();
         mClock.release();
         releaseRenderer();
         App.removeCallbacks(mR1, mR2);

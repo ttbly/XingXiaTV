@@ -1,10 +1,23 @@
 package com.fongmi.android.tv.ui.dialog;
 
+import android.app.Dialog;
 import android.content.Context;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.appcompat.widget.LinearLayoutCompat;
+import androidx.core.view.WindowCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.R;
@@ -14,24 +27,34 @@ import com.fongmi.android.tv.databinding.DialogLiveBinding;
 import com.fongmi.android.tv.impl.LiveListener;
 import com.fongmi.android.tv.ui.adapter.LiveAdapter;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
-import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 
-import java.util.List;
-
-public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickListener {
+public class LiveDialog extends BaseBottomSheetDialog implements LiveAdapter.OnClickListener {
 
     private DialogLiveBinding binding;
     private LiveListener listener;
     private LiveAdapter adapter;
+    private boolean drawer;
+
+    public static LiveDialog create() {
+        return new LiveDialog();
+    }
 
     public static void show(FragmentActivity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed() || activity.getSupportFragmentManager().isStateSaved()) return;
         new LiveDialog().show(activity.getSupportFragmentManager(), null);
     }
 
     public static void show(Fragment fragment) {
+        if (fragment == null || !fragment.isAdded() || fragment.isStateSaved() || fragment.getActivity() == null || fragment.getChildFragmentManager().isStateSaved()) return;
         new LiveDialog().show(fragment.getChildFragmentManager(), null);
+    }
+
+    public LiveDialog drawer() {
+        drawer = true;
+        return this;
     }
 
     private boolean isFull() {
@@ -44,14 +67,24 @@ public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickLi
         listener = isFull() ? (LiveListener) context : (LiveListener) getParentFragment();
     }
 
+    @NonNull
     @Override
-    protected ViewBinding getBinding() {
-        return binding = DialogLiveBinding.inflate(getLayoutInflater());
+    public Dialog onCreateDialog(Bundle savedInstanceState) {
+        Dialog dialog = super.onCreateDialog(savedInstanceState);
+        configureWindow(dialog);
+        return dialog;
     }
 
     @Override
-    protected MaterialAlertDialogBuilder getBuilder() {
-        return builder().setView(getBinding().getRoot());
+    public void onStart() {
+        super.onStart();
+        configureWindow(getDialog());
+        if (adapter.getItemCount() == 0) dismiss();
+    }
+
+    @Override
+    protected ViewBinding getBinding(@NonNull LayoutInflater inflater, @Nullable ViewGroup container) {
+        return binding = DialogLiveBinding.inflate(inflater, container, false);
     }
 
     @Override
@@ -61,8 +94,10 @@ public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickLi
         binding.recycler.setAdapter(adapter);
         binding.recycler.setItemAnimator(null);
         binding.recycler.setHasFixedSize(true);
-        if (isFull()) binding.recycler.setMaxHeight(ResUtil.dp2px(264));
-        binding.recycler.addItemDecoration(new SpaceItemDecoration(1, 8));
+        if (drawer) fillDrawer();
+        binding.recycler.setLayoutManager(isFull() && !drawer ? new GridLayoutManager(requireContext(), 2) : new LinearLayoutManager(requireContext()));
+        binding.recycler.addItemDecoration(new SpaceItemDecoration(isFull() && !drawer ? 2 : 1, 12));
+        binding.recycler.setMaxHeight(drawer ? ResUtil.getScreenHeight(requireContext()) : ResUtil.getScreenHeight(requireContext()) * (ResUtil.isLand(requireContext()) ? 72 : 48) / 100);
         binding.recycler.post(() -> binding.recycler.scrollToPosition(LiveConfig.getHomeIndex()));
     }
 
@@ -74,42 +109,96 @@ public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickLi
 
     @Override
     public void onBootClick(int position, Live item) {
-        item.boot(!item.isBoot()).saveSettings();
+        item.boot(!item.isBoot()).save();
         adapter.notifyItemChanged(position);
     }
 
     @Override
     public void onPassClick(int position, Live item) {
-        item.pass(!item.isPass()).saveSettings();
+        item.pass(!item.isPass()).save();
         adapter.notifyItemChanged(position);
     }
 
     @Override
     public boolean onBootLongClick(Live item) {
         boolean result = !item.isBoot();
-        List<Live> lives = LiveConfig.get().getLives();
-        lives.forEach(live -> live.boot(result));
-        Live.saveSettings(lives);
+        LiveConfig.get().getLives().forEach(live -> live.boot(result).save());
         adapter.notifyItemRangeChanged(0, adapter.getItemCount());
-        Notify.show(getString(R.string.dialog_action_bulk_result, getString(R.string.dialog_action_live_boot), getString(result ? R.string.setting_on : R.string.setting_off)));
         return true;
     }
 
     @Override
     public boolean onPassLongClick(Live item) {
         boolean result = !item.isPass();
-        List<Live> lives = LiveConfig.get().getLives();
-        lives.forEach(live -> live.pass(result));
-        Live.saveSettings(lives);
+        LiveConfig.get().getLives().forEach(live -> live.pass(result).save());
         adapter.notifyItemRangeChanged(0, adapter.getItemCount());
-        Notify.show(getString(R.string.dialog_action_bulk_result, getString(R.string.dialog_action_live_password), getString(result ? R.string.setting_off : R.string.setting_on)));
+        return true;
+    }
+
+    private void configureWindow(Dialog dialog) {
+        if (dialog == null || dialog.getWindow() == null) return;
+        Window window = dialog.getWindow();
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        window.setDimAmount(0f);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        if (drawer) {
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.gravity = Gravity.END | Gravity.TOP;
+            params.width = getPanelWidth();
+            params.height = WindowManager.LayoutParams.MATCH_PARENT;
+            window.setAttributes(params);
+            window.setLayout(getPanelWidth(), WindowManager.LayoutParams.MATCH_PARENT);
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, true);
+    }
+
+    @Override
+    protected boolean transparent() {
         return true;
     }
 
     @Override
-    public void onStart() {
-        super.onStart();
-        if (adapter.getItemCount() == 0) dismiss();
-        else if (ResUtil.isLand(requireContext())) setWidth(0.5f);
+    protected boolean stableOverlay() {
+        return true;
+    }
+
+    @Override
+    protected void setBehavior(BottomSheetDialog dialog) {
+        FrameLayout sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+        if (sheet == null) return;
+        sheet.setBackgroundColor(ResUtil.getColor(R.color.transparent));
+        int height = drawer ? WindowManager.LayoutParams.MATCH_PARENT : getPanelHeight();
+        ViewGroup.LayoutParams params = sheet.getLayoutParams();
+        params.width = drawer ? ViewGroup.LayoutParams.MATCH_PARENT : params.width;
+        params.height = height;
+        sheet.setLayoutParams(params);
+        BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(sheet);
+        behavior.setPeekHeight(drawer ? ResUtil.getScreenHeight(requireContext()) : height);
+        behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        behavior.setSkipCollapsed(true);
+        behavior.setDraggable(false);
+    }
+
+    private void fillDrawer() {
+        binding.getRoot().setBackgroundResource(R.drawable.shape_dialog_control_glass_panel);
+        binding.getRoot().getChildAt(0).setBackgroundResource(R.drawable.shape_dialog_control_glass_scrim);
+        ViewGroup.LayoutParams params = binding.recycler.getLayoutParams();
+        if (params instanceof LinearLayoutCompat.LayoutParams layoutParams) {
+            layoutParams.height = 0;
+            layoutParams.weight = 1;
+            binding.recycler.setLayoutParams(layoutParams);
+        }
+    }
+
+    private int getPanelWidth() {
+        int screen = ResUtil.getScreenWidth(requireContext());
+        if (ResUtil.isLand(requireContext())) return Math.max(ResUtil.dp2px(320), Math.min(ResUtil.dp2px(430), Math.round(screen * 0.36f)));
+        return screen;
+    }
+
+    private int getPanelHeight() {
+        int screen = ResUtil.getScreenHeight(requireContext());
+        if (ResUtil.isLand(requireContext())) return Math.max(ResUtil.dp2px(240), Math.min(ResUtil.dp2px(430), Math.round(screen * 0.72f)));
+        return Math.max(ResUtil.dp2px(300), Math.min(ResUtil.dp2px(520), Math.round(screen * 0.52f)));
     }
 }

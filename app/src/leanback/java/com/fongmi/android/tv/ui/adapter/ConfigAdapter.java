@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.ui.adapter;
 
+import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -7,9 +8,6 @@ import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.fongmi.android.tv.api.config.LiveConfig;
-import com.fongmi.android.tv.api.config.VodConfig;
-import com.fongmi.android.tv.api.config.WallConfig;
 import com.fongmi.android.tv.bean.Config;
 import com.fongmi.android.tv.databinding.AdapterConfigBinding;
 
@@ -38,18 +36,14 @@ public class ConfigAdapter extends RecyclerView.Adapter<ConfigAdapter.ViewHolder
     }
 
     public ConfigAdapter addAll(int type) {
-        mItems = Config.getAll(type);
-        if (!readOnly) mItems.remove(getCurrentConfig(type));
-        return this;
+        return addAll(type, null);
     }
 
-    private Config getCurrentConfig(int type) {
-        return switch (type) {
-            case 0 -> VodConfig.get().getConfig();
-            case 1 -> LiveConfig.get().getConfig();
-            case 2 -> WallConfig.get().getConfig();
-            default -> null;
-        };
+    public ConfigAdapter addAll(int type, Config current) {
+        mItems = Config.getAll(type);
+        String currentUrl = current == null ? null : current.getUrl();
+        if (!readOnly && !TextUtils.isEmpty(currentUrl)) mItems.removeIf(item -> TextUtils.equals(item.getUrl(), currentUrl));
+        return this;
     }
 
     public int remove(Config item) {

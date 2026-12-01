@@ -1,5 +1,9 @@
 package com.fongmi.android.tv.ui.dialog;
 
+import android.graphics.drawable.ColorDrawable;
+import android.view.Gravity;
+import android.view.WindowManager;
+
 import androidx.fragment.app.FragmentActivity;
 import androidx.viewbinding.ViewBinding;
 
@@ -9,15 +13,15 @@ import com.fongmi.android.tv.databinding.DialogLiveBinding;
 import com.fongmi.android.tv.impl.LiveListener;
 import com.fongmi.android.tv.ui.adapter.LiveAdapter;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
+import com.fongmi.android.tv.utils.ResUtil;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-
-import java.util.List;
 
 public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickListener {
 
     private DialogLiveBinding binding;
     private LiveAdapter adapter;
     private boolean action;
+    private boolean drawer;
 
     public static LiveDialog create() {
         return new LiveDialog();
@@ -25,6 +29,11 @@ public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickLi
 
     public LiveDialog action() {
         action = true;
+        return this;
+    }
+
+    public LiveDialog drawer() {
+        drawer = true;
         return this;
     }
 
@@ -49,6 +58,10 @@ public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickLi
         binding.recycler.setAdapter(adapter);
         binding.recycler.setHasFixedSize(true);
         binding.recycler.setItemAnimator(null);
+        if (drawer) {
+            binding.recycler.setPadding(24, 24, 24, 24);
+            binding.recycler.setMaxHeight(ResUtil.getScreenHeight());
+        }
         binding.recycler.addItemDecoration(new SpaceItemDecoration(1, 16));
         binding.recycler.post(() -> binding.recycler.scrollToPosition(LiveConfig.getHomeIndex()));
     }
@@ -61,22 +74,20 @@ public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickLi
 
     @Override
     public void onBootClick(int position, Live item) {
-        item.boot(!item.isBoot()).saveSettings();
+        item.boot(!item.isBoot()).save();
         adapter.notifyItemChanged(position);
     }
 
     @Override
     public void onPassClick(int position, Live item) {
-        item.pass(!item.isPass()).saveSettings();
+        item.pass(!item.isPass()).save();
         adapter.notifyItemChanged(position);
     }
 
     @Override
     public boolean onBootLongClick(Live item) {
         boolean result = !item.isBoot();
-        List<Live> lives = LiveConfig.get().getLives();
-        lives.forEach(live -> live.boot(result));
-        Live.saveSettings(lives);
+        LiveConfig.get().getLives().forEach(live -> live.boot(result).save());
         adapter.notifyItemRangeChanged(0, adapter.getItemCount());
         return true;
     }
@@ -84,9 +95,7 @@ public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickLi
     @Override
     public boolean onPassLongClick(Live item) {
         boolean result = !item.isPass();
-        List<Live> lives = LiveConfig.get().getLives();
-        lives.forEach(live -> live.pass(result));
-        Live.saveSettings(lives);
+        LiveConfig.get().getLives().forEach(live -> live.pass(result).save());
         adapter.notifyItemRangeChanged(0, adapter.getItemCount());
         return true;
     }
@@ -95,6 +104,18 @@ public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickLi
     public void onStart() {
         super.onStart();
         if (adapter.getItemCount() == 0) dismiss();
+        else if (drawer) setDrawerWindow();
         else setWidth(0.4f);
+    }
+
+    private void setDrawerWindow() {
+        if (getDialog() == null || getDialog().getWindow() == null) return;
+        WindowManager.LayoutParams params = getDialog().getWindow().getAttributes();
+        params.gravity = Gravity.END | Gravity.TOP;
+        params.width = Math.max(ResUtil.dp2px(360), Math.min(ResUtil.dp2px(520), Math.round(ResUtil.getScreenWidth() * 0.32f)));
+        params.height = WindowManager.LayoutParams.MATCH_PARENT;
+        getDialog().getWindow().setBackgroundDrawable(new ColorDrawable(0x00000000));
+        getDialog().getWindow().setAttributes(params);
+        getDialog().getWindow().setLayout(params.width, WindowManager.LayoutParams.MATCH_PARENT);
     }
 }

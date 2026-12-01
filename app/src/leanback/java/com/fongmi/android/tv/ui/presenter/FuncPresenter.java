@@ -1,13 +1,16 @@
 package com.fongmi.android.tv.ui.presenter;
 
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.leanback.widget.Presenter;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.fongmi.android.tv.bean.Func;
 import com.fongmi.android.tv.databinding.AdapterFuncBinding;
+import com.fongmi.android.tv.utils.KeyUtil;
 
 public class FuncPresenter extends Presenter {
 
@@ -19,6 +22,8 @@ public class FuncPresenter extends Presenter {
 
     public interface OnClickListener {
         void onItemClick(Func item);
+
+        boolean onLongClick(Func item);
     }
 
     @NonNull
@@ -34,10 +39,35 @@ public class FuncPresenter extends Presenter {
         holder.binding.text.setText(item.getText());
         holder.binding.icon.setImageResource(item.getDrawable());
         setOnClickListener(holder, view -> listener.onItemClick(item));
+        holder.view.setOnLongClickListener(view -> listener.onLongClick(item));
+        holder.view.setOnKeyListener((view, keyCode, event) -> onKeyDown(view, event));
     }
 
     @Override
     public void onUnbindViewHolder(@NonNull Presenter.ViewHolder viewHolder) {
+    }
+
+    private boolean onKeyDown(android.view.View view, KeyEvent event) {
+        if (!KeyUtil.isActionDown(event) || (!KeyUtil.isLeftKey(event) && !KeyUtil.isRightKey(event))) return false;
+        if (!(view.getParent() instanceof RecyclerView recyclerView) || recyclerView.getAdapter() == null) return false;
+        int count = recyclerView.getAdapter().getItemCount();
+        if (count <= 1) return false;
+        int position = recyclerView.getChildAdapterPosition(view);
+        if (position == RecyclerView.NO_POSITION) return false;
+        if (KeyUtil.isRightKey(event) && position == count - 1) return requestFocus(recyclerView, 0);
+        if (KeyUtil.isLeftKey(event) && position == 0) return requestFocus(recyclerView, count - 1);
+        return false;
+    }
+
+    private boolean requestFocus(RecyclerView recyclerView, int position) {
+        RecyclerView.ViewHolder holder = recyclerView.findViewHolderForAdapterPosition(position);
+        if (holder != null && holder.itemView.requestFocus()) return true;
+        recyclerView.scrollToPosition(position);
+        recyclerView.post(() -> {
+            RecyclerView.ViewHolder next = recyclerView.findViewHolderForAdapterPosition(position);
+            if (next != null) next.itemView.requestFocus();
+        });
+        return true;
     }
 
     public static class ViewHolder extends Presenter.ViewHolder {

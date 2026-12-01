@@ -20,24 +20,16 @@
             android:text="@string/play_config" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/home"
+            android:id="@+id/source"
             style="@style/Control"
             android:layout_marginEnd="8dp"
-            tools:text="首頁" />
+            android:text="@string/live_control_source" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/playPause"
+            android:id="@+id/action"
             style="@style/Control"
             android:layout_marginEnd="8dp"
             android:text="@string/play" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/line"
-            style="@style/Control"
-            android:layout_marginEnd="8dp"
-            android:visibility="gone"
-            tools:text="來源 1"
-            tools:visibility="visible" />
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/player"
@@ -46,10 +38,16 @@
             android:text="@string/play_exo" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/decoder"
+            android:id="@+id/decode"
             style="@style/Control"
             android:layout_marginEnd="8dp"
-            android:text="@string/decoder_action" />
+            android:text="@string/play_decode" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/playParams"
+            style="@style/Control"
+            android:layout_marginEnd="8dp"
+            android:text="@string/play_params" />
 
         <com.fongmi.android.tv.ui.custom.CustomUpDownView
             android:id="@+id/speed"
@@ -65,6 +63,14 @@
             style="@style/Control"
             android:layout_marginEnd="8dp"
             android:text="@string/play_scale" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/line"
+            style="@style/Control"
+            android:layout_marginEnd="8dp"
+            android:visibility="gone"
+            tools:text="來源 1"
+            tools:visibility="visible" />
 
         <com.fongmi.android.tv.ui.custom.CustomUpDownView
             android:id="@+id/text"
@@ -88,12 +94,6 @@
             android:layout_marginEnd="8dp"
             android:tag="2"
             android:text="@string/play_track_video" />
-
-        <com.fongmi.android.tv.ui.custom.PlaybackButtonsView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:nextFocusLeft="@id/video"
-            android:nextFocusRight="@id/invert" />
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/invert"

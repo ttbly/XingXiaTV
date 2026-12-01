@@ -17,15 +17,12 @@ import com.fongmi.android.tv.gson.ExtAdapter;
 import com.fongmi.android.tv.gson.HeaderAdapter;
 import com.fongmi.android.tv.utils.UrlUtil;
 import com.github.catvod.crawler.Spider;
-import com.github.catvod.utils.Auth;
-import com.github.catvod.utils.Task;
 import com.github.catvod.utils.Trans;
 import com.google.common.net.HttpHeaders;
 import com.google.gson.JsonElement;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
 
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -43,6 +40,14 @@ public class Live {
     @Ignore
     @SerializedName("url")
     private String url;
+
+    @Ignore
+    @SerializedName("type")
+    private Integer type;
+
+    @Ignore
+    @SerializedName("playerType")
+    private Integer playerType;
 
     @Ignore
     @SerializedName("api")
@@ -121,9 +126,6 @@ public class Live {
     @Ignore
     private int width;
 
-    @Ignore
-    private transient Auth.Context auth;
-
     public Live() {
     }
 
@@ -166,6 +168,22 @@ public class Live {
 
     public void setUrl(String url) {
         this.url = url;
+    }
+
+    public int getType() {
+        return type == null ? 0 : type;
+    }
+
+    public void setType(Integer type) {
+        this.type = type;
+    }
+
+    public int getPlayerType() {
+        return playerType == null ? 0 : playerType;
+    }
+
+    public void setPlayerType(Integer playerType) {
+        this.playerType = playerType;
     }
 
     public String getApi() {
@@ -224,14 +242,6 @@ public class Live {
         return TextUtils.isEmpty(timeZone) ? "" : timeZone;
     }
 
-    public ZoneId getZoneId() {
-        try {
-            return getTimeZone().isEmpty() ? ZoneId.systemDefault() : ZoneId.of(getTimeZone());
-        } catch (Exception ignored) {
-            return ZoneId.systemDefault();
-        }
-    }
-
     public String getKeep() {
         return TextUtils.isEmpty(keep) ? "" : keep;
     }
@@ -246,14 +256,6 @@ public class Live {
 
     public Map<String, String> getHeader() {
         return header == null ? new HashMap<>() : header;
-    }
-
-    public Auth.Context getAuth() {
-        return auth;
-    }
-
-    public void setAuth(Auth.Context auth) {
-        this.auth = auth;
     }
 
     public Catchup getCatchup() {
@@ -387,16 +389,6 @@ public class Live {
 
     public void save() {
         AppDatabase.get().getLiveDao().insertOrUpdate(this);
-    }
-
-    public void saveSettings() {
-        saveSettings(List.of(this));
-    }
-
-    public static void saveSettings(List<Live> items) {
-        List<Live> snapshots = new ArrayList<>(items.size());
-        for (Live item : items) snapshots.add(new Live(item.getName(), item.getUrl()).sync(item));
-        Task.executeSerial(() -> AppDatabase.get().getLiveDao().saveSettings(snapshots));
     }
 
     @Override

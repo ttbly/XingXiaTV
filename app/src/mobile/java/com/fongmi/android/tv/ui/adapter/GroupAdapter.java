@@ -4,15 +4,20 @@ import android.view.LayoutInflater;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Group;
 import com.fongmi.android.tv.databinding.AdapterGroupBinding;
+import com.fongmi.android.tv.setting.LiveSetting;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public class GroupAdapter extends RecyclerView.Adapter<GroupAdapter.ViewHolder> {
+
+    private static final Object PAYLOAD_SELECTED = new Object();
 
     private final OnClickListener listener;
     private final List<Group> mItems;
@@ -63,15 +68,15 @@ public class GroupAdapter extends RecyclerView.Adapter<GroupAdapter.ViewHolder> 
     }
 
     public void setSelected(int position) {
-        for (int i = 0; i < mItems.size(); i++) updateSelection(i, i == position);
+        if (position < 0 || position >= mItems.size()) return;
+        for (int i = 0; i < mItems.size(); i++) {
+            Group item = mItems.get(i);
+            boolean selected = i == position;
+            if (item.isSelected() == selected) continue;
+            item.setSelected(selected);
+            notifyItemChanged(i, PAYLOAD_SELECTED);
+        }
         listener.setWidth(mItems.get(position));
-    }
-
-    private void updateSelection(int position, boolean shouldSelect) {
-        Group item = mItems.get(position);
-        if (item.isSelected() == shouldSelect) return;
-        item.setSelected(shouldSelect);
-        notifyItemChanged(position, Boolean.TRUE);
     }
 
     @Override
@@ -89,14 +94,24 @@ public class GroupAdapter extends RecyclerView.Adapter<GroupAdapter.ViewHolder> 
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         Group item = mItems.get(position);
         holder.binding.name.setText(item.getName());
+        setListStyle(holder);
         holder.binding.getRoot().setSelected(item.isSelected());
         holder.binding.getRoot().setOnClickListener(view -> listener.onItemClick(item));
     }
 
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position, @NonNull List<Object> payloads) {
-        if (!payloads.isEmpty() && payloads.stream().allMatch(Boolean.TRUE::equals)) holder.binding.getRoot().setSelected(mItems.get(position).isSelected());
-        else onBindViewHolder(holder, position);
+        if (payloads.isEmpty()) {
+            super.onBindViewHolder(holder, position, payloads);
+        } else {
+            holder.binding.getRoot().setSelected(mItems.get(position).isSelected());
+        }
+    }
+
+    private void setListStyle(ViewHolder holder) {
+        boolean classic = LiveSetting.isListStyleClassic();
+        holder.binding.name.setBackgroundResource(classic ? R.drawable.shape_live_classic : R.drawable.shape_live);
+        holder.binding.name.setTextColor(ContextCompat.getColorStateList(holder.binding.name.getContext(), classic ? R.color.selector_live_text_classic : R.color.selector_live_text));
     }
 
     public class ViewHolder extends RecyclerView.ViewHolder {

@@ -23,18 +23,18 @@
             android:src="@drawable/ic_control_back" />
 
         <androidx.appcompat.widget.LinearLayoutCompat
-            android:id="@+id/heading"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
             android:layout_marginStart="4dp"
             android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:layout_weight="1">
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/title"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="marquee"
                 android:singleLine="true"
@@ -43,15 +43,14 @@
                 tools:text="CCTV-4K" />
 
             <com.google.android.material.textview.MaterialTextView
-                android:id="@+id/subtitle"
-                android:layout_width="match_parent"
+                android:id="@+id/size"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
                 android:singleLine="true"
                 android:textColor="@color/white_80"
-                android:textSize="14sp"
+                android:textSize="11sp"
                 android:visibility="gone"
-                tools:text="20:00 ~ 21:00  新聞"
+                tools:text="3840 x 2160"
                 tools:visibility="visible" />
 
         </androidx.appcompat.widget.LinearLayoutCompat>
@@ -76,6 +75,15 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:scaleType="center"
                 android:src="@drawable/ic_control_info" />
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:id="@+id/osdDiagnostics"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/play_params"
+                android:scaleType="center"
+                android:src="@drawable/ic_osd_diagnostics" />
 
         </androidx.appcompat.widget.LinearLayoutCompat>
     </androidx.appcompat.widget.LinearLayoutCompat>
@@ -130,7 +138,7 @@
         android:orientation="vertical"
         android:paddingBottom="8dp">
 
-        <androidx.media3.ui.PlayerSeekView
+        <com.fongmi.android.tv.ui.custom.CustomSeekView
             android:id="@+id/seek"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

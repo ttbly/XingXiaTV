@@ -89,13 +89,39 @@ public class Flag implements Parcelable, Diffable<Flag> {
     }
 
     public void setEpisodes(String url) {
-        String[] urls = url.contains("#") ? url.split("#") : new String[]{url};
+        String[] urls = splitEpisodes(url);
         for (int i = 0; i < urls.length; i++) {
             String[] split = urls[i].split("\\$", 2);
             String number = String.format(Locale.getDefault(), "%02d", i + 1);
             Episode episode = split.length > 1 ? Episode.create(split[0].isEmpty() ? number : split[0].trim(), split[1]) : Episode.create(number, urls[i]);
             if (!getEpisodes().contains(episode)) getEpisodes().add(episode);
         }
+    }
+
+    private String[] splitEpisodes(String url) {
+        if (!url.contains("#")) return new String[]{url};
+        List<String> items = new ArrayList<>();
+        int start = 0;
+        int depth = 0;
+        for (int i = 0; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (isOpenBracket(c)) depth++;
+            else if (isCloseBracket(c) && depth > 0) depth--;
+            else if (c == '#' && depth == 0) {
+                items.add(url.substring(start, i));
+                start = i + 1;
+            }
+        }
+        if (start < url.length()) items.add(url.substring(start));
+        return items.toArray(new String[0]);
+    }
+
+    private boolean isOpenBracket(char c) {
+        return c == '[' || c == '(' || c == '（' || c == '【' || c == '《';
+    }
+
+    private boolean isCloseBracket(char c) {
+        return c == ']' || c == ')' || c == '）' || c == '】' || c == '》';
     }
 
     public boolean isSelected() {
@@ -108,8 +134,22 @@ public class Flag implements Parcelable, Diffable<Flag> {
     }
 
     private void setSelected(Episode episode) {
-        setPosition(getEpisodes().indexOf(episode));
+        setPosition(indexOf(episode));
         for (int i = 0; i < getEpisodes().size(); i++) getEpisodes().get(i).setSelected(i == getPosition());
+    }
+
+    private int indexOf(Episode episode) {
+        if (episode == null) return -1;
+        for (int i = 0; i < getEpisodes().size(); i++) if (getEpisodes().get(i) == episode) return i;
+        if (!TextUtils.isEmpty(episode.getUrl())) {
+            for (int i = 0; i < getEpisodes().size(); i++) if (episode.getUrl().equals(getEpisodes().get(i).getUrl())) return i;
+        }
+        int index = getEpisodes().indexOf(episode);
+        if (index != -1) return index;
+        if (TextUtils.isEmpty(episode.getUrl())) {
+            for (int i = 0; i < getEpisodes().size(); i++) if (getEpisodes().get(i).matchesName(episode)) return i;
+        }
+        return -1;
     }
 
     public int getPosition() {
@@ -128,31 +168,31 @@ public class Flag implements Parcelable, Diffable<Flag> {
     public Episode find(String remarks, boolean strict) {
         if (getEpisodes().isEmpty()) return null;
         if (getEpisodes().size() == 1) return getEpisodes().get(0);
-        Episode episode = findByName(remarks);
-        if (episode != null) return episode;
-        return isPositionValid() ? getEpisodes().get(getPosition()) : strict ? null : getEpisodes().get(0);
-    }
-
-    public Episode findByName(String name) {
-        int number = Util.getNumber(name);
+        int number = Util.getNumber(remarks);
         return getEpisodes().stream()
-                .map(episode -> new Episode.Rule(episode, episode.getScore(name, number)))
+                .map(episode -> new Episode.Rule(episode, episode.getScore(remarks, number)))
                 .filter(Episode.Rule::find).max(Comparator.comparingInt(Episode.Rule::score)).map(Episode.Rule::episode)
-                .orElse(null);
+                .orElseGet(() -> isPositionValid() ? getEpisodes().get(getPosition()) : strict ? null : getEpisodes().get(0));
     }
 
     private boolean isPositionValid() {
         return getPosition() >= 0 && getPosition() < getEpisodes().size();
     }
 
+    public Episode find(Episode target, boolean strict) {
+        if (getEpisodes().isEmpty()) return null;
+        if (getEpisodes().size() == 1) return getEpisodes().get(0);
+        int index = indexOf(target);
+        if (index != -1) return getEpisodes().get(index);
+        return find(target == null ? "" : target.getName(), strict);
+    }
+
     public void mergeEpisodes(List<Episode> items, boolean rev) {
-        Episode current = isPositionValid() ? getEpisodes().get(getPosition()) : null;
         for (Episode item : items) {
             if (getEpisodes().contains(item)) continue;
             if (rev) getEpisodes().add(0, item);
             else getEpisodes().add(item);
         }
-        if (rev && current != null) setPosition(getEpisodes().indexOf(current));
     }
 
     public Flag trans() {

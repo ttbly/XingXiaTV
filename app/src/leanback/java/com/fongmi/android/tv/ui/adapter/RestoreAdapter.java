@@ -7,7 +7,8 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.fongmi.android.tv.databinding.AdapterRestoreBinding;
-import com.fongmi.android.tv.db.BackupManager;
+import com.fongmi.android.tv.utils.AppBackup;
+import com.fongmi.android.tv.utils.FileUtil;
 import com.github.catvod.utils.Path;
 
 import java.io.File;
@@ -22,7 +23,7 @@ public class RestoreAdapter extends RecyclerView.Adapter<RestoreAdapter.ViewHold
     public RestoreAdapter(OnClickListener listener) {
         this.mItems = new ArrayList<>();
         this.listener = listener;
-        this.addAll();
+        this.reload();
     }
 
     public interface OnClickListener {
@@ -32,18 +33,25 @@ public class RestoreAdapter extends RecyclerView.Adapter<RestoreAdapter.ViewHold
         void onDeleteClick(File item);
     }
 
-    public void addAll() {
-        mItems.addAll(BackupManager.getFiles());
+    private void addAll() {
+        File[] files = Path.tv().listFiles();
+        if (files == null) files = new File[0];
+        for (File file : files) if (AppBackup.isBackup(file)) mItems.add(file);
+        if (!mItems.isEmpty()) mItems.sort((f1, f2) -> Long.compare(f2.lastModified(), f1.lastModified()));
+    }
+
+    public int reload() {
+        mItems.clear();
+        addAll();
         notifyDataSetChanged();
+        return getItemCount();
     }
 
     public int remove(File item) {
         int position = mItems.indexOf(item);
         if (position == -1) return -1;
         Path.clear(item);
-        mItems.remove(position);
-        notifyItemRemoved(position);
-        return getItemCount();
+        return reload();
     }
 
     @Override
@@ -60,7 +68,7 @@ public class RestoreAdapter extends RecyclerView.Adapter<RestoreAdapter.ViewHold
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         File item = mItems.get(position);
-        holder.binding.text.setText(item.getName());
+        holder.binding.text.setText(item.getName() + " · " + FileUtil.byteCountToDisplaySize(item.length()));
         holder.binding.text.setOnClickListener(v -> listener.onItemClick(item));
         holder.binding.delete.setOnClickListener(v -> listener.onDeleteClick(item));
     }

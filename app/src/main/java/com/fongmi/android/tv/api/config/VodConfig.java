@@ -3,8 +3,9 @@ package com.fongmi.android.tv.api.config;
 import android.text.TextUtils;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.api.CspWarmup;
+import com.fongmi.android.tv.api.Decoder;
 import com.fongmi.android.tv.api.loader.BaseLoader;
-import com.fongmi.android.tv.api.node.NodeRuntime;
 import com.fongmi.android.tv.bean.Config;
 import com.fongmi.android.tv.bean.Depot;
 import com.fongmi.android.tv.bean.Parse;
@@ -13,12 +14,12 @@ import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.Callback;
+import com.fongmi.android.tv.setting.CustomCspSetting;
 import com.fongmi.android.tv.utils.UrlUtil;
+import com.fongmi.android.tv.web.ext.WebHomeExtensionRegistry;
 import com.github.catvod.bean.Doh;
 import com.github.catvod.bean.Header;
 import com.github.catvod.bean.Proxy;
-import com.github.catvod.runtime.NodeRuntimeApi;
-import com.github.catvod.utils.Decoder;
 import com.github.catvod.utils.Json;
 import com.google.gson.JsonObject;
 
@@ -72,7 +73,6 @@ public class VodConfig extends BaseConfig {
     }
 
     public VodConfig init() {
-        DefaultConfig.ensure();
         return config(Config.vod());
     }
 
@@ -82,14 +82,6 @@ public class VodConfig extends BaseConfig {
     }
 
     public VodConfig clear() {
-        return clear(false);
-    }
-
-    public void destroy() {
-        clear(true);
-    }
-
-    private VodConfig clear(boolean exiting) {
         ads = null;
         doh = null;
         home = null;
@@ -99,8 +91,8 @@ public class VodConfig extends BaseConfig {
         flags = null;
         rules = null;
         parses = null;
-        if (exiting) BaseLoader.get().destroy();
-        else BaseLoader.get().clear();
+        WebHomeExtensionRegistry.get().setGlobalSources(null, "");
+        BaseLoader.get().clear();
         RuleConfig.get().invalidate();
         return this;
     }
@@ -116,11 +108,6 @@ public class VodConfig extends BaseConfig {
     }
 
     @Override
-    protected void cancelLoad() {
-        NodeRuntime.get().cancelLoad();
-    }
-
-    @Override
     protected void postEvent() {
         super.postEvent();
         ConfigEvent.vod();
@@ -128,19 +115,8 @@ public class VodConfig extends BaseConfig {
 
     @Override
     protected void load(Config config) throws Throwable {
-        boolean node = NodeRuntime.isConfig(config.getUrl());
-        NodeRuntime runtime = NodeRuntime.get();
-        if (!node) runtime.clear();
-        NodeRuntimeApi.LoadedConfig loaded = null;
-        try {
-            if (node) loaded = runtime.loadConfig(config.getUrl());
-            String json = node ? loaded.json() : Decoder.getJson(UrlUtil.convert(config.getUrl()), TAG);
-            runtime.prune(loaded, Config.getAll(VOD).stream().map(Config::getUrl).toList(), config.getUrl());
-            checkJson(config, Json.parse(json).getAsJsonObject(), loaded);
-        } catch (Throwable e) {
-            if (node) runtime.fail(loaded);
-            throw e;
-        }
+        String json = Decoder.getJson(UrlUtil.convert(config.getUrl()), TAG);
+        checkJson(config, Json.parse(json).getAsJsonObject());
     }
 
     @Override
@@ -148,34 +124,44 @@ public class VodConfig extends BaseConfig {
         return !getSites().isEmpty();
     }
 
-    private void checkJson(Config config, JsonObject object, NodeRuntimeApi.LoadedConfig loaded) throws Throwable {
-        if (object.has("msg")) throw new Exception(object.get("msg").getAsString());
-        if (object.has("urls")) {
-            List<Depot> items = Depot.arrayFrom(object.getAsJsonArray("urls").toString());
-            if (items.isEmpty()) throw new Exception("Depot urls is empty");
-            if (loaded != null) NodeRuntime.get().accept(loaded);
-            parseDepot(config, items);
-            return;
-        }
-        parseConfig(config, object);
-        if (loaded != null) NodeRuntime.get().accept(loaded);
+    @Override
+    protected void beforeLoad() {
+        CspWarmup.reset();
     }
 
-    private void parseDepot(Config config, List<Depot> items) throws Throwable {
+    @Override
+    protected void onLoadSuccess() {
+        CspWarmup.schedule("vod-config-loaded");
+    }
+
+    private void checkJson(Config config, JsonObject object) throws Throwable {
+        if (object.has("msg")) {
+            throw new Exception(object.get("msg").getAsString());
+        } else if (object.has("urls")) {
+            parseDepot(config, object);
+        } else {
+            parseConfig(config, object);
+        }
+    }
+
+    private void parseDepot(Config config, JsonObject object) throws Throwable {
+        List<Depot> items = Depot.arrayFrom(object.getAsJsonArray("urls").toString());
         List<Config> configs = new ArrayList<>();
         for (Depot item : items) configs.add(Config.find(item, VOD));
+        if (configs.isEmpty()) throw new Exception("Depot urls is empty");
         load(this.config = configs.get(0));
         Config.delete(config.getUrl());
     }
 
     private void parseConfig(Config config, JsonObject object) {
+        CustomCspSetting.inject(object);
         initList(object);
         initLive(config, object);
         initWall(config, object);
         initSite(config, object);
         initParse(config, object);
+        WebHomeExtensionRegistry.get().setGlobalSources(object.get("webHomeExtensions"), config.getUrl());
         config.setLogo(Json.safeString(object, "logo"));
-        config.setAssrt(Json.safeString(object, "assrt"));
         config.setNotice(Json.safeString(object, "notice"));
         config.setDanmaku(Json.safeString(object, "danmaku"));
     }
@@ -211,7 +197,9 @@ public class VodConfig extends BaseConfig {
         setSites(Json.safeListElement(object, "sites").stream().map(e -> Site.objectFrom(e, spider)).distinct().collect(Collectors.toCollection(ArrayList::new)));
         Map<String, Site> items = Site.findAll().stream().collect(Collectors.toMap(Site::getKey, Function.identity()));
         getSites().forEach(site -> site.sync(items.get(site.getKey())));
-        setHome(config, getSites().isEmpty() ? new Site() : getSites().stream().filter(item -> item.getKey().equals(config.getHome())).findFirst().orElse(getSites().get(0)), false);
+        CustomCspSetting.Result custom = CustomCspSetting.inject(getSites());
+        Site home = !custom.home().isEmpty() ? custom.home() : getSites().stream().filter(item -> item.getKey().equals(config.getHome())).findFirst().orElse(getSites().isEmpty() ? new Site() : getSites().get(0));
+        setHome(config, home, false);
     }
 
     private void initParse(Config config, JsonObject object) {

@@ -9,21 +9,10 @@
     android:scrollbars="none">
 
     <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/container"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/episodes"
-            style="@style/Control"
-            android:text="@string/detail_episode" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/parse"
-            style="@style/Control"
-            android:text="@string/parse"
-            android:visibility="gone"
-            tools:visibility="visible" />
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/player"
@@ -31,24 +20,14 @@
             android:text="@string/play_exo" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/decoder"
+            android:id="@+id/decode"
             style="@style/Control"
-            android:text="@string/decoder_action" />
+            android:text="@string/play_decode" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/reset"
+            android:id="@+id/playParams"
             style="@style/Control"
-            android:text="@string/play_reset" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/replay"
-            style="@style/Control"
-            android:text="@string/play_replay" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/repeat"
-            style="@style/Control"
-            android:text="@string/play_repeat" />
+            android:text="@string/play_params" />
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/speed"
@@ -61,10 +40,26 @@
             style="@style/Control"
             android:text="@string/play_scale" />
 
-        <View
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/lut"
+            style="@style/Control"
+            android:text="@string/play_lut" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/karaoke"
+            style="@style/Control"
+            android:text="@string/player_karaoke_mode"
+            android:visibility="gone" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/reset"
+            style="@style/Control"
+            android:text="@string/play_reset" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/repeat"
+            style="@style/Control"
+            android:text="@string/play_repeat" />
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/text"
@@ -85,34 +80,6 @@
             android:text="@string/play_track_video" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/danmaku"
-            style="@style/Control"
-            android:text="@string/danmaku"
-            android:visibility="gone"
-            tools:visibility="visible" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/edition"
-            style="@style/Control"
-            android:text="@string/play_edition"
-            android:visibility="gone"
-            tools:visibility="visible" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/chapter"
-            style="@style/Control"
-            android:text="@string/play_chapter"
-            android:visibility="gone"
-            tools:visibility="visible" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/disc_menu"
-            style="@style/Control"
-            android:text="@string/play_disc_menu"
-            android:visibility="gone"
-            tools:visibility="visible" />
-
-        <com.google.android.material.textview.MaterialTextView
             android:id="@+id/opening"
             style="@style/Control"
             android:text="@string/play_op" />
@@ -122,9 +89,46 @@
             style="@style/Control"
             android:text="@string/play_ed" />
 
-        <com.fongmi.android.tv.ui.custom.PlaybackButtonsView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content" />
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/danmaku"
+            style="@style/Control"
+            android:text="@string/danmaku"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/title"
+            style="@style/Control"
+            android:text="@string/play_title"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/discMenu"
+            style="@style/Control"
+            android:text="@string/disc_menu_open"
+            android:contentDescription="@string/disc_menu_open_hint"
+            android:visibility="gone" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/prev"
+            style="@style/Control"
+            android:text="@string/play_prev" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/next"
+            style="@style/Control"
+            android:text="@string/play_next" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/episodes"
+            style="@style/Control"
+            android:text="@string/detail_episode" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/change2"
+            style="@style/Control"
+            android:text="@string/play_change" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 </HorizontalScrollView>

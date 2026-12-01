@@ -5,48 +5,45 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle
 
-      - name: Install Android SDK components
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
 
-      - name: Write local.properties and CI signing keystore
-        run: |
-          keytool -genkeypair -keystore "$RUNNER_TEMP/xingxia.jks" -alias xingxia -keyalg RSA -keysize 2048 -validity 3650 -storepass xingxia -keypass xingxia -dname "CN=XingXiaTV, OU=CI, O=XingXiaTV"
-          cat > local.properties <<EOF
-          sdk.dir=$ANDROID_HOME
-          storeFile=$RUNNER_TEMP/xingxia.jks
-          keyAlias=xingxia
-          storePassword=xingxia
-          keyPassword=xingxia
-          EOF
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Unit tests and assemble leanback debug APK
+      - name: Install Android packages
+        run: sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Verify bundled MPV native assets
+        run: bash scripts/verify_mpv_native_assets.sh --require-elf
+
+      - name: Unit tests and assemble leanback debug APKs
         run: |
           chmod +x gradlew
-          ./gradlew :app:testLeanbackDebugUnitTest :app:assembleLeanbackDebug --console=plain
+          ./gradlew :app:testLeanbackArm64_v8aDebugUnitTest :app:assembleLeanbackArm64_v8aDebug :app:assembleLeanbackArmeabi_v7aDebug --console=plain
 
-      - name: Upload APK
+      - name: Upload APKs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: xingxia-tv-leanback-debug
-          path: app/build/outputs/apk/leanback/debug/*.apk
+          path: app/build/outputs/apk/**/debug/*.apk
           if-no-files-found: warn
 
       - name: Upload test reports

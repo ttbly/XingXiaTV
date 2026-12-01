@@ -3,19 +3,19 @@ package com.fongmi.android.tv.api;
 import android.net.Uri;
 import android.text.TextUtils;
 
+import androidx.annotation.NonNull;
 import androidx.collection.ArrayMap;
 
-import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.Danmaku;
-import com.fongmi.android.tv.impl.ApiCallback;
+import com.fongmi.android.tv.impl.Callback;
+import com.fongmi.android.tv.player.danmaku.DanmakuUrlPolicy;
 import com.fongmi.android.tv.setting.DanmakuSetting;
-import com.fongmi.android.tv.utils.ResUtil;
+import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Trans;
 
-import java.io.IOException;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import okhttp3.Call;
@@ -24,53 +24,77 @@ import okhttp3.Response;
 public class DanmakuApi {
 
     private static final String TAG = DanmakuApi.class.getSimpleName();
-    private static final AtomicInteger REQUEST_ID = new AtomicInteger();
 
     public static boolean canSearch() {
-        return DanmakuSetting.isLoad() && DanmakuSetting.isAuto() && !TextUtils.isEmpty(DanmakuSetting.getEffectiveApiUrl());
+        return DanmakuSetting.isLoad() && DanmakuSetting.isAuto() && DanmakuSetting.hasValidApiUrl();
     }
 
-    public static void cancel() {
-        REQUEST_ID.incrementAndGet();
+    public static boolean canAutoSearch(List<Danmaku> siteDanmakus) {
+        return canSearch() && (!DanmakuSetting.isSpiderFirst() || siteDanmakus == null || siteDanmakus.isEmpty());
+    }
+
+    public static Call newCall(String name, String episode) {
+        String url = DanmakuSetting.getValidApiUrl();
+        if (TextUtils.isEmpty(url)) return null;
         OkHttp.cancel(TAG);
+        name = Trans.t2s(false, name);
+        episode = Trans.t2s(false, episode);
+        try {
+            if (url.contains("{name}") || url.contains("{episode}")) {
+                return OkHttp.newCall(url.replace("{name}", Uri.encode(name)).replace("{episode}", Uri.encode(episode)), TAG);
+            } else {
+                url = getSearchUrl(url);
+                if (SpiderDebug.isEnabled()) SpiderDebug.log("danmaku", "search name=%s episode=%s %s", name, episode, DanmakuUrlPolicy.logSummary(url));
+                ArrayMap<String, String> params = new ArrayMap<>();
+                params.put("name", name);
+                params.put("episode", episode);
+                return OkHttp.newCall(url, OkHttp.toBody(params), TAG);
+            }
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static String getSearchUrl(String url) {
+        Uri uri = Uri.parse(url);
+        List<String> segments = uri.getPathSegments();
+        if (!segments.isEmpty() && "danmaku".equalsIgnoreCase(segments.get(segments.size() - 1))) return url;
+        if (segments.size() > 1) return url;
+        return uri.buildUpon().appendPath("danmaku").build().toString();
+    }
+
+    public static List<Danmaku> arrayFrom(String body) {
+        return normalize(Danmaku.arrayFrom(body));
+    }
+
+    private static List<Danmaku> normalize(List<Danmaku> items) {
+        if (items.isEmpty()) return items;
+        String api = getSearchUrl(DanmakuSetting.getValidApiUrl());
+        for (Danmaku item : items) item.setUrl(normalizeUrl(api, item.getUrl()));
+        return items;
+    }
+
+    private static String normalizeUrl(String api, String url) {
+        String normalized = DanmakuUrlPolicy.normalize(api, url);
+        if (SpiderDebug.isEnabled() && !TextUtils.equals(url, normalized)) SpiderDebug.log("danmaku", "normalize result %s", DanmakuUrlPolicy.logSummary(normalized));
+        return normalized;
     }
 
     public static void search(String name, String episode, Consumer<Danmaku> found) {
-        search(name, episode, items -> items.stream().findFirst().ifPresent(found), error -> {});
+        Call call = newCall(name, episode);
+        if (call == null) return;
+        call.enqueue(new Callback() {
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) {
+                try {
+                    arrayFrom(response.body().string()).stream().findFirst().ifPresent(item -> App.post(() -> found.accept(item)));
+                } catch (Exception ignored) {
+                }
+            }
+        });
     }
 
-    public static void search(String name, String episode, Consumer<List<Danmaku>> success, Consumer<Exception> error) {
-        int requestId = begin();
-        newCall(name, episode).enqueue(new ApiCallback<>(requestId, REQUEST_ID, response -> Danmaku.arrayFrom(read(response)), success, error));
-    }
-
-    private static int begin() {
-        cancel();
-        return REQUEST_ID.get();
-    }
-
-    private static Call newCall(String name, String episode) {
-        name = Trans.t2s(name);
-        episode = Trans.t2s(episode);
-        String url = DanmakuSetting.getEffectiveApiUrl();
-        return url.contains("{name}") || url.contains("{episode}") ? getCall(url, name, episode) : postCall(url, name, episode);
-    }
-
-    private static Call getCall(String url, String name, String episode) {
-        return OkHttp.newCall(url.replace("{name}", Uri.encode(name)).replace("{episode}", Uri.encode(episode)), TAG);
-    }
-
-    private static Call postCall(String url, String name, String episode) {
-        ArrayMap<String, String> params = new ArrayMap<>();
-        params.put("name", name);
-        params.put("episode", episode);
-        return OkHttp.newCall(url, OkHttp.toBody(params), TAG);
-    }
-
-    private static String read(Response response) throws IOException {
-        String text = response.body().string();
-        if (!response.isSuccessful()) throw new IOException("HTTP " + response.code() + " " + response.message());
-        if (TextUtils.isEmpty(text)) throw new IOException(ResUtil.getString(R.string.error_empty));
-        return text;
+    public static void cancel() {
+        OkHttp.cancel(TAG);
     }
 }

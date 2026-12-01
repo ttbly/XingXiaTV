@@ -3,13 +3,16 @@ package com.github.catvod.net;
 import android.annotation.SuppressLint;
 
 import androidx.collection.ArrayMap;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.github.catvod.net.interceptor.AuthInterceptor;
+import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.net.interceptor.RequestInterceptor;
 import com.github.catvod.net.interceptor.ResponseInterceptor;
-import com.github.catvod.utils.Auth;
-import com.google.common.net.HttpHeaders;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.util.Map;
@@ -21,11 +24,14 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
 import okhttp3.Call;
+import okhttp3.Connection;
+import okhttp3.EventListener;
 import okhttp3.FormBody;
 import okhttp3.Headers;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
+import okhttp3.Protocol;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.logging.HttpLoggingInterceptor;
@@ -77,6 +83,20 @@ public class OkHttp {
         return get().selector = new OkProxySelector();
     }
 
+    public static void closeIdleConnections() {
+        new Thread(OkHttp::evictIdleConnections, "okhttp-evict-idle").start();
+    }
+
+    private static synchronized void evictIdleConnections() {
+        try {
+            if (get().client != null) get().client.connectionPool().evictAll();
+            if (get().player != null) get().player.connectionPool().evictAll();
+            SpiderDebug.log("proxy", "connection pool evicted");
+        } catch (Throwable e) {
+            SpiderDebug.log("proxy", "connection pool evict failed error=%s", e.getMessage());
+        }
+    }
+
     public static synchronized OkHttpClient client() {
         if (get().client != null) return get().client;
         return get().client = getBuilder().build();
@@ -84,21 +104,10 @@ public class OkHttp {
 
     public static synchronized OkHttpClient player() {
         if (get().player != null) return get().player;
-        return get().player = getBuilder().build();
-    }
-
-    public static Call.Factory player(Auth.Context auth) {
-        OkHttpClient client = player();
-        return auth == null ? client : request -> client.newCall(applyAuth(request, auth));
-    }
-
-    static Request applyAuth(Request request, Auth.Context auth) {
-        String authorization = request.header(HttpHeaders.AUTHORIZATION);
-        Map<String, String> headers = authorization == null ? Map.of() : Map.of(HttpHeaders.AUTHORIZATION, authorization);
-        String url = auth.getUrl(request.url().toString(), headers);
-        Request.Builder builder = request.newBuilder().url(url).tag(Auth.Context.class, auth);
-        auth.getHeaders(url, headers).forEach(builder::header);
-        return builder.build();
+        return get().player = getBuilder()
+                .addInterceptor(new KuaishouMediaFallbackInterceptor())
+                .eventListenerFactory(call -> SpiderDebug.isEnabled() ? new DebugEventListener() : EventListener.NONE)
+                .build();
     }
 
     public static OkHttpClient client(long timeout) {
@@ -110,9 +119,7 @@ public class OkHttp {
     }
 
     public static OkHttpClient noRedirect(long timeout) {
-        OkHttpClient.Builder builder = client().newBuilder().connectTimeout(timeout, TimeUnit.MILLISECONDS).readTimeout(timeout, TimeUnit.MILLISECONDS).writeTimeout(timeout, TimeUnit.MILLISECONDS).followRedirects(false).followSslRedirects(false);
-        builder.interceptors().removeIf(item -> item instanceof ProxyRedirectInterceptor);
-        return builder.build();
+        return client().newBuilder().connectTimeout(timeout, TimeUnit.MILLISECONDS).readTimeout(timeout, TimeUnit.MILLISECONDS).writeTimeout(timeout, TimeUnit.MILLISECONDS).followRedirects(false).followSslRedirects(false).build();
     }
 
     public static OkHttpClient client(boolean redirect, long timeout) {
@@ -129,9 +136,29 @@ public class OkHttp {
         }
     }
 
+    public static String string(String url, long timeout) {
+        if (!url.startsWith("http")) return "";
+        try (Response res = newCall(client(timeout), url).execute()) {
+            return res.body().string();
+        } catch (Exception e) {
+            e.printStackTrace();
+            return "";
+        }
+    }
+
     public static String string(String url, Map<String, String> headers) {
         if (!url.startsWith("http")) return "";
         try (Response res = newCall(url, headers).execute()) {
+            return res.body().string();
+        } catch (Exception e) {
+            e.printStackTrace();
+            return "";
+        }
+    }
+
+    public static String string(String url, Map<String, String> headers, long timeout) {
+        if (!url.startsWith("http")) return "";
+        try (Response res = newCall(client(timeout), url, headers).execute()) {
             return res.body().string();
         } catch (Exception e) {
             e.printStackTrace();
@@ -159,8 +186,8 @@ public class OkHttp {
         return client().newCall(new Request.Builder().url(url).headers(Headers.of(headers)).build());
     }
 
-    public static Call newCall(String url, Map<String, String> headers, Auth.Context auth) {
-        return client().newCall(new Request.Builder().url(url).headers(Headers.of(headers)).tag(Auth.Context.class, auth).build());
+    public static Call newCall(OkHttpClient client, String url, Map<String, String> headers) {
+        return client.newCall(new Request.Builder().url(url).headers(Headers.of(headers)).build());
     }
 
     public static Call newCall(String url, Map<String, String> headers, ArrayMap<String, String> params) {
@@ -209,12 +236,11 @@ public class OkHttp {
     }
 
     private static OkHttpClient.Builder getBuilder() {
-        OkProxySelector selector = selector();
-        OkHttpClient.Builder builder = new OkHttpClient.Builder().addInterceptor(requestInterceptor()).addInterceptor(authInterceptor()).addInterceptor(new ProxyRedirectInterceptor(selector)).addNetworkInterceptor(responseInterceptor()).connectTimeout(TIMEOUT, TimeUnit.MILLISECONDS).readTimeout(TIMEOUT, TimeUnit.MILLISECONDS).writeTimeout(TIMEOUT, TimeUnit.MILLISECONDS).dns(dns()).hostnameVerifier((hostname, session) -> true).sslSocketFactory(getSSLContext().getSocketFactory(), trustAllCertificates()).followRedirects(false);
+        OkHttpClient.Builder builder = new OkHttpClient.Builder().addInterceptor(requestInterceptor()).addInterceptor(authInterceptor()).addNetworkInterceptor(responseInterceptor()).connectTimeout(TIMEOUT, TimeUnit.MILLISECONDS).readTimeout(TIMEOUT, TimeUnit.MILLISECONDS).writeTimeout(TIMEOUT, TimeUnit.MILLISECONDS).dns(dns()).hostnameVerifier((hostname, session) -> true).sslSocketFactory(getSSLContext().getSocketFactory(), trustAllCertificates());
         HttpLoggingInterceptor logging = new HttpLoggingInterceptor().setLevel(HttpLoggingInterceptor.Level.BODY);
         builder.proxyAuthenticator(authenticator());
         //builder.addNetworkInterceptor(logging);
-        builder.proxySelector(selector);
+        builder.proxySelector(selector());
         return builder;
     }
 
@@ -244,6 +270,75 @@ public class OkHttp {
                 return new X509Certificate[0];
             }
         };
+    }
+
+    private static class DebugEventListener extends EventListener {
+
+        private final long startNs;
+
+        private DebugEventListener() {
+            this.startNs = System.nanoTime();
+        }
+
+        @Override
+        public void callStart(@NonNull Call call) {
+            if (!SpiderDebug.isEnabled()) return;
+            log(call, "start", "method=" + call.request().method() + OkHttpLogPolicy.requestMetadata(call.request().headers()));
+        }
+
+        @Override
+        public void connectStart(@NonNull Call call, @NonNull InetSocketAddress inetSocketAddress, @NonNull java.net.Proxy proxy) {
+            if (!SpiderDebug.isEnabled()) return;
+            log(call, "connectStart", "host=" + OkHttpLogPolicy.redactHost(inetSocketAddress.getHostString()) + ", proxyType=" + proxy.type());
+        }
+
+        @Override
+        public void connectEnd(@NonNull Call call, @NonNull InetSocketAddress inetSocketAddress, @NonNull java.net.Proxy proxy, @Nullable Protocol protocol) {
+            if (!SpiderDebug.isEnabled()) return;
+            log(call, "connectEnd", "host=" + OkHttpLogPolicy.redactHost(inetSocketAddress.getHostString()) + ", proxyType=" + proxy.type() + ", protocol=" + protocol);
+        }
+
+        @Override
+        public void connectFailed(@NonNull Call call, @NonNull InetSocketAddress inetSocketAddress, @NonNull java.net.Proxy proxy, @Nullable Protocol protocol, @NonNull IOException ioe) {
+            if (!SpiderDebug.isEnabled()) return;
+            log(call, "connectFailed", "host=" + OkHttpLogPolicy.redactHost(inetSocketAddress.getHostString()) + ", proxyType=" + proxy.type() + ", protocol=" + protocol + ", error=" + error(ioe));
+        }
+
+        @Override
+        public void connectionAcquired(@NonNull Call call, @NonNull Connection connection) {
+            if (!SpiderDebug.isEnabled()) return;
+            log(call, "connectionAcquired", "protocol=" + connection.protocol() + ", proxyType=" + connection.route().proxy().type());
+        }
+
+        @Override
+        public void responseHeadersEnd(@NonNull Call call, @NonNull Response response) {
+            if (!SpiderDebug.isEnabled()) return;
+            log(call, "response", "code=" + response.code() + ", message=" + response.message() + ", contentLength=" + response.header("Content-Length") + ", contentType=" + response.header("Content-Type") + ", contentRange=" + response.header("Content-Range"));
+        }
+
+        @Override
+        public void callEnd(@NonNull Call call) {
+            if (!SpiderDebug.isEnabled()) return;
+            log(call, "end", "elapsedMs=" + elapsedMs());
+        }
+
+        @Override
+        public void callFailed(@NonNull Call call, @NonNull IOException ioe) {
+            if (!SpiderDebug.isEnabled()) return;
+            log(call, "failed", "elapsedMs=" + elapsedMs() + ", error=" + error(ioe));
+        }
+
+        private void log(Call call, String event, String message) {
+            SpiderDebug.log("okhttp-player", "%s url=%s %s", event, OkHttpLogPolicy.redactUrl(call.request().url()), message);
+        }
+
+        private long elapsedMs() {
+            return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
+        }
+
+        private String error(Throwable error) {
+            return OkHttpLogPolicy.errorChain(error);
+        }
     }
 
     public void clear() {

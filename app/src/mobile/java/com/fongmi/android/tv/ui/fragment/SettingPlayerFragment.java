@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.ui.fragment;
 
+import android.content.Intent;
+import android.provider.Settings;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -11,26 +13,52 @@ import androidx.viewbinding.ViewBinding;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.databinding.FragmentSettingPlayerBinding;
 import com.fongmi.android.tv.impl.BufferListener;
+import com.fongmi.android.tv.impl.SpeedListener;
 import com.fongmi.android.tv.impl.UaListener;
-import com.fongmi.android.tv.player.mpv.MpvUtil;
+import com.fongmi.android.tv.player.lut.LutSetting;
+import com.fongmi.android.tv.player.mpv.MpvConfigStore;
+import com.fongmi.android.tv.setting.PlaybackPerformanceSetting;
+import com.fongmi.android.tv.setting.PlayerButtonSetting;
 import com.fongmi.android.tv.setting.PlayerSetting;
+import com.fongmi.android.tv.setting.PreloadSetting;
 import com.fongmi.android.tv.setting.Setting;
-import com.fongmi.android.tv.ui.activity.HomeActivity;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.ui.dialog.BufferDialog;
-import com.fongmi.android.tv.ui.dialog.MpvConfDialog;
+import com.fongmi.android.tv.ui.dialog.ChoiceDialog;
+import com.fongmi.android.tv.ui.dialog.LutDialog;
+import com.fongmi.android.tv.ui.dialog.MpvConfigDialog;
+import com.fongmi.android.tv.ui.dialog.PlaybackPerformanceDialog;
+import com.fongmi.android.tv.ui.dialog.PlayerButtonConfigDialog;
+import com.fongmi.android.tv.ui.dialog.PlayerKernelDialog;
+import com.fongmi.android.tv.ui.dialog.PlayerOsdDialog;
+import com.fongmi.android.tv.ui.dialog.SpeedDialog;
 import com.fongmi.android.tv.ui.dialog.UaDialog;
+import com.fongmi.android.tv.utils.FileUtil;
 import com.fongmi.android.tv.utils.ResUtil;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
-public class SettingPlayerFragment extends BaseFragment implements UaListener, BufferListener {
+import java.text.DecimalFormat;
+
+public class SettingPlayerFragment extends BaseFragment implements UaListener, BufferListener, SpeedListener {
 
     private FragmentSettingPlayerBinding mBinding;
+    private DecimalFormat format;
     private String[] background;
-    private String[] engine;
+    private String[] backBuffer;
+    private String[] bufferBytes;
+    private String[] caption;
+    private String[] kernel;
+    private String[] padLiveMode;
+    private String[] playCache;
+    private String[] render;
+    private String[] scale;
+    private String[] osd;
 
     public static SettingPlayerFragment newInstance() {
         return new SettingPlayerFragment();
+    }
+
+    private String getSwitch(boolean value) {
+        return getString(value ? R.string.setting_on : R.string.setting_off);
     }
 
     @Override
@@ -40,46 +68,178 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
 
     @Override
     protected void initView() {
-        setVisible();
-        updateEngine();
-        mBinding.adblockText.setText(Setting.getSwitch(Setting.isAdblock()));
+        format = new DecimalFormat("0.#");
+        PlaybackPerformanceSetting.ensureInitialized();
+        mBinding.uaText.setText(Setting.getUa());
+        mBinding.aacText.setText(getSwitch(PlayerSetting.isPreferAAC()));
+        mBinding.tunnelText.setText(getSwitch(PlayerSetting.isTunnel()));
+        setPerformanceText();
+        setPadLiveModeText();
+        setPlayerButtonsText();
+        mBinding.adblockText.setText(getSwitch(Setting.isAdblock()));
+        mBinding.speedText.setText(format.format(PlayerSetting.getSpeed()));
         mBinding.bufferText.setText(String.valueOf(PlayerSetting.getBuffer()));
+        mBinding.bufferBytesText.setText((bufferBytes = ResUtil.getStringArray(R.array.select_buffer_bytes))[PlayerSetting.getBufferBytesOption()]);
+        mBinding.backBufferText.setText((backBuffer = ResUtil.getStringArray(R.array.select_back_buffer))[PlayerSetting.getBackBufferOption()]);
+        mBinding.playCacheText.setText((playCache = ResUtil.getStringArray(R.array.select_play_cache))[PlayerSetting.getPlayCacheOption()]);
+        setPreloadText();
+        mBinding.autoPlayText.setText(getSwitch(PlayerSetting.isAutoPlay()));
+        mBinding.autoChangeText.setText(getSwitch(PlayerSetting.isAutoChange()));
+        mBinding.audioDecodeText.setText(getSwitch(PlayerSetting.isAudioPrefer()));
+        mBinding.audioPassThroughText.setText(getSwitch(PlayerSetting.isAudioPassThrough()));
+        mBinding.videoDecodeText.setText(getSwitch(PlayerSetting.isVideoPrefer()));
+        mBinding.caption.setVisibility(PlayerSetting.hasCaption() ? View.VISIBLE : View.GONE);
+        mBinding.osdText.setText(getOsdText(osd = ResUtil.getStringArray(R.array.select_player_osd)));
+        mBinding.kernelText.setText((kernel = ResUtil.getStringArray(R.array.select_player_kernel))[PlayerSetting.getPlayer()]);
+        mBinding.scaleText.setText((scale = ResUtil.getStringArray(R.array.select_scale))[PlayerSetting.getScale()]);
+        mBinding.lutText.setText(LutSetting.getSummary());
+        setMpvRows();
+        mBinding.renderText.setText((render = ResUtil.getStringArray(R.array.select_render))[PlayerSetting.getRender()]);
+        mBinding.captionText.setText((caption = ResUtil.getStringArray(R.array.select_caption))[PlayerSetting.isCaption() ? 1 : 0]);
         mBinding.backgroundText.setText((background = ResUtil.getStringArray(R.array.select_background))[PlayerSetting.getBackground()]);
+        hidePerformanceRows();
     }
 
     @Override
     protected void initEvent() {
-        mBinding.engine.setOnClickListener(this::setEngine);
-        mBinding.output.setOnClickListener(this::onOutput);
-        mBinding.adblock.setOnClickListener(this::setAdblock);
-        mBinding.mpvConf.setOnClickListener(this::onMpvConf);
-        mBinding.background.setOnClickListener(this::onBackground);
-        mBinding.buffer.setOnClickListener(this::onBuffer);
-        mBinding.preload.setOnClickListener(this::onPreload);
         mBinding.ua.setOnClickListener(this::onUa);
+        mBinding.aac.setOnClickListener(this::setAAC);
+        mBinding.kernel.setOnClickListener(this::onKernel);
+        mBinding.scale.setOnClickListener(this::onScale);
+        mBinding.lut.setOnClickListener(this::onLut);
+        mBinding.mpvConfig.setOnClickListener(view -> MpvConfigDialog.show(this, () -> mBinding.mpvConfigText.setText(MpvConfigStore.summary())));
+        mBinding.blurayMenu.setOnClickListener(view -> {
+            PlayerSetting.putBlurayMenu(!PlayerSetting.isBlurayMenu());
+            mBinding.blurayMenuText.setText(getSwitch(PlayerSetting.isBlurayMenu()));
+        });
+        mBinding.osd.setOnClickListener(this::onOsd);
+        mBinding.playerButtons.setOnClickListener(view -> PlayerButtonConfigDialog.show(this, this::setPlayerButtonsText));
+        mBinding.padLive.setOnClickListener(this::setPadLiveMode);
+        mBinding.speed.setOnClickListener(this::onSpeed);
+        mBinding.buffer.setOnClickListener(this::onBuffer);
+        mBinding.bufferBytes.setOnClickListener(this::onBufferBytes);
+        mBinding.backBuffer.setOnClickListener(this::onBackBuffer);
+        mBinding.playCache.setOnClickListener(this::onPlayCache);
+        mBinding.preload.setOnClickListener(this::setPreload);
+        mBinding.preloadThread.setOnClickListener(this::onPreloadThread);
+        mBinding.preloadSize.setOnClickListener(this::onPreloadSize);
+        mBinding.preloadTime.setOnClickListener(this::onPreloadTime);
+        mBinding.preloadAhead.setOnClickListener(this::onPreloadAhead);
+        mBinding.preloadPause.setOnClickListener(this::onPreloadPause);
+        mBinding.autoPlay.setOnClickListener(this::setAutoPlay);
+        mBinding.autoChange.setOnClickListener(this::setAutoChange);
+        mBinding.render.setOnClickListener(this::setRender);
+        mBinding.tunnel.setOnClickListener(this::setTunnel);
+        mBinding.exo4kCompat.setOnClickListener(this::onPerformance);
+        mBinding.caption.setOnClickListener(this::setCaption);
+        mBinding.adblock.setOnClickListener(this::setAdblock);
+        mBinding.caption.setOnLongClickListener(this::onCaption);
+        mBinding.background.setOnClickListener(this::onBackground);
+        mBinding.audioDecode.setOnClickListener(this::setAudioDecode);
+        mBinding.audioPassThrough.setOnClickListener(this::setAudioPassThrough);
+        mBinding.videoDecode.setOnClickListener(this::setVideoDecode);
     }
 
-    private void setVisible() {
-        boolean exo = PlayerSetting.isExo();
-        mBinding.mpvConf.setVisibility(exo ? View.GONE : View.VISIBLE);
-        mBinding.buffer.setVisibility(exo ? View.VISIBLE : View.GONE);
+    private void onUa(View view) {
+        UaDialog.show(this);
     }
 
-    private void setEngine(View view) {
-        int index = (PlayerSetting.getEngine() + 1) % PlayerSetting.getEngineCount();
-        if (index == PlayerSetting.ENGINE_MPV && !MpvUtil.checkInstalled()) return;
-        PlayerSetting.putEngine(index);
-        updateEngine();
-        setVisible();
+    @Override
+    public void setUa(String ua) {
+        mBinding.uaText.setText(ua);
+        Setting.putUa(ua);
     }
 
-    private void onMpvConf(View view) {
-        MpvConfDialog.show(this);
+    private void setAAC(View view) {
+        PlayerSetting.putPreferAAC(!PlayerSetting.isPreferAAC());
+        PlaybackPerformanceSetting.markCustom();
+        mBinding.aacText.setText(getSwitch(PlayerSetting.isPreferAAC()));
+        setPerformanceText();
     }
 
-    private void updateEngine() {
-        engine = ResUtil.getStringArray(R.array.select_engine);
-        mBinding.engineText.setText(engine[PlayerSetting.getEngine()]);
+    private void onKernel(View view) {
+        PlayerKernelDialog.show(this, PlayerSetting.getPlayer(), which -> {
+            mBinding.kernelText.setText(kernel[which]);
+            PlayerSetting.putPlayer(which);
+            setMpvRows();
+            setPerformanceText();
+        });
+    }
+
+    private void onScale(View view) {
+        ChoiceDialog.showSingle(this, R.string.player_scale, scale, PlayerSetting.getScale(), which -> {
+            mBinding.scaleText.setText(scale[which]);
+            PlayerSetting.putScale(which);
+        });
+    }
+
+    private void onLut(View view) {
+        LutDialog.show(this, () -> mBinding.lutText.setText(LutSetting.getSummary()));
+    }
+
+    private void setMpvRows() {
+        boolean visible = PlayerSetting.getPlayer() == PlayerSetting.MPV;
+        mBinding.mpvConfig.setVisibility(visible ? View.VISIBLE : View.GONE);
+        mBinding.blurayMenu.setVisibility(visible ? View.VISIBLE : View.GONE);
+        mBinding.mpvConfigText.setText(MpvConfigStore.summary());
+        mBinding.blurayMenuText.setText(getSwitch(PlayerSetting.isBlurayMenu()));
+    }
+
+    private void onOsd(View view) {
+        PlayerOsdDialog.show(this, osd, getOsdChecked(), checked -> {
+            setOsdChecked(checked);
+            mBinding.osdText.setText(getOsdText(osd));
+        });
+    }
+
+    private void setPlayerButtonsText() {
+        mBinding.playerButtonsText.setText(getString(R.string.player_button_config_summary, PlayerButtonSetting.getVisibleCount(), PlayerButtonSetting.getTotalCount()));
+    }
+
+    private void setPadLiveModeText() {
+        mBinding.padLive.setVisibility(ResUtil.isPad() ? View.VISIBLE : View.GONE);
+        mBinding.padLiveText.setText((padLiveMode = ResUtil.getStringArray(R.array.select_pad_live_mode))[PlayerSetting.getPadLiveMode()]);
+    }
+
+    private void setPadLiveMode(View view) {
+        int index = (PlayerSetting.getPadLiveMode() + 1) % padLiveMode.length;
+        PlayerSetting.putPadLiveMode(index);
+        mBinding.padLiveText.setText(padLiveMode[index]);
+    }
+
+    private boolean[] getOsdChecked() {
+        return new boolean[]{PlayerSetting.isOsdTitle(), PlayerSetting.isOsdResolution(), PlayerSetting.isOsdTime(), PlayerSetting.isOsdProgress(), PlayerSetting.isOsdTraffic(), PlayerSetting.isOsdMini(), PlayerSetting.isOsdDiagnostics()};
+    }
+
+    private void setOsdChecked(boolean[] checked) {
+        PlayerSetting.putOsdTitle(checked[0]);
+        PlayerSetting.putOsdResolution(checked[1]);
+        PlayerSetting.putOsdTime(checked[2]);
+        PlayerSetting.putOsdProgress(checked[3]);
+        PlayerSetting.putOsdTraffic(checked[4]);
+        PlayerSetting.putOsdMini(checked[5]);
+        PlayerSetting.putOsdDiagnostics(checked[6]);
+    }
+
+    private String getOsdText(String[] items) {
+        boolean[] checked = getOsdChecked();
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < checked.length; i++) {
+            if (!checked[i]) continue;
+            if (builder.length() > 0) builder.append(" / ");
+            builder.append(items[i]);
+        }
+        return builder.length() == 0 ? getString(R.string.setting_off) : builder.toString();
+    }
+
+    private void onSpeed(View view) {
+        SpeedDialog.show(this);
+    }
+
+    @Override
+    public void setSpeed(float speed) {
+        mBinding.speedText.setText(format.format(speed));
+        PlayerSetting.putSpeed(speed);
     }
 
     private void onBuffer(View view) {
@@ -90,36 +250,264 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
     public void setBuffer(int times) {
         mBinding.bufferText.setText(String.valueOf(times));
         PlayerSetting.putBuffer(times);
+        PlaybackPerformanceSetting.markCustom();
+        setPerformanceText();
     }
 
-    private void onBackground(View view) {
-        new MaterialAlertDialogBuilder(requireActivity()).setTitle(R.string.player_background).setNegativeButton(R.string.dialog_negative, null).setSingleChoiceItems(background, PlayerSetting.getBackground(), (dialog, which) -> {
-            mBinding.backgroundText.setText(background[which]);
-            PlayerSetting.putBackground(which);
-            dialog.dismiss();
-        }).show();
+    private void onBufferBytes(View view) {
+        ChoiceDialog.showSingle(this, R.string.player_buffer_bytes, bufferBytes, PlayerSetting.getBufferBytesOption(), which -> {
+            mBinding.bufferBytesText.setText(bufferBytes[which]);
+            PlayerSetting.putBufferBytesOption(which);
+            PlaybackPerformanceSetting.markCustom();
+            setPerformanceText();
+        });
+    }
+
+    private void onBackBuffer(View view) {
+        ChoiceDialog.showSingle(this, R.string.player_back_buffer, backBuffer, PlayerSetting.getBackBufferOption(), which -> {
+            mBinding.backBufferText.setText(backBuffer[which]);
+            PlayerSetting.putBackBufferOption(which);
+            PlaybackPerformanceSetting.markCustom();
+            setPerformanceText();
+        });
+    }
+
+    private void onPlayCache(View view) {
+        ChoiceDialog.showSingle(this, R.string.player_cache, playCache, PlayerSetting.getPlayCacheOption(), which -> {
+            mBinding.playCacheText.setText(playCache[which]);
+            PlayerSetting.putPlayCacheOption(which);
+            PlaybackPerformanceSetting.markCustom();
+            setPerformanceText();
+        });
+    }
+
+    private void setPreload(View view) {
+        PreloadSetting.putPreload(!PreloadSetting.isPreload());
+        PlaybackPerformanceSetting.markCustom();
+        setPreloadText();
+        setPerformanceText();
+    }
+
+    private void onPreloadThread(View view) {
+        String[] items = getPreloadThreadItems();
+        ChoiceDialog.showSingle(this, R.string.player_preload_threads, items, PreloadSetting.getPreloadThreads() - PreloadSetting.MIN_THREADS, which -> {
+            PreloadSetting.putPreloadThreads(PreloadSetting.MIN_THREADS + which);
+            PlaybackPerformanceSetting.markCustom();
+            setPreloadText();
+            setPerformanceText();
+        });
+    }
+
+    private void onPreloadSize(View view) {
+        String[] items = getPreloadSizeItems();
+        ChoiceDialog.showSingle(this, R.string.player_preload_size, items, PreloadSetting.getPreloadSizeIndex(), which -> {
+            PreloadSetting.putPreloadSizeMb(PreloadSetting.getPreloadSizeMbAt(which));
+            PlaybackPerformanceSetting.markCustom();
+            setPreloadText();
+            setPerformanceText();
+        });
+    }
+
+    private void onPreloadTime(View view) {
+        String[] items = getPreloadTimeItems();
+        ChoiceDialog.showSingle(this, R.string.player_preload_time, items, getPreloadTimeIndex(), which -> {
+            PreloadSetting.putPreloadTimeSeconds(PreloadSetting.MIN_TIME_SECONDS + which * PreloadSetting.STEP_TIME_SECONDS);
+            PlaybackPerformanceSetting.markCustom();
+            setPreloadText();
+            setPerformanceText();
+        });
+    }
+
+    private void onPreloadAhead(View view) {
+        String[] items = new String[PreloadSetting.getPreloadAheadOptionCount()];
+        for (int i = 0; i < items.length; i++) {
+            items[i] = getPreloadAheadText(PreloadSetting.getPreloadAheadSecondsAt(i));
+        }
+        ChoiceDialog.showSingle(this, R.string.player_preload_ahead, items, PreloadSetting.getPreloadAheadIndex(), which -> {
+            PreloadSetting.putPreloadAheadSeconds(PreloadSetting.getPreloadAheadSecondsAt(which));
+            PlaybackPerformanceSetting.markCustom();
+            setPreloadText();
+            setPerformanceText();
+        });
+    }
+
+    private void onPreloadPause(View view) {
+        String[] items = {
+                getString(R.string.player_preload_pause_always),
+                getString(R.string.player_preload_pause_wifi)};
+        ChoiceDialog.showSingle(this, R.string.player_preload_pause, items, PreloadSetting.getPausePreloadPolicyIndex(), which -> {
+            PreloadSetting.putPausePreloadPolicy(PreloadSetting.getPausePreloadPolicyAt(which));
+            PlaybackPerformanceSetting.markCustom();
+            setPreloadText();
+            setPerformanceText();
+        });
+    }
+
+    private void setPreloadText() {
+        boolean preload = PreloadSetting.isPreload();
+        mBinding.preloadText.setText(getSwitch(preload));
+        mBinding.preloadThread.setVisibility(preload ? View.VISIBLE : View.GONE);
+        mBinding.preloadSize.setVisibility(preload ? View.VISIBLE : View.GONE);
+        mBinding.preloadTime.setVisibility(preload ? View.VISIBLE : View.GONE);
+        mBinding.preloadAhead.setVisibility(preload ? View.VISIBLE : View.GONE);
+        mBinding.preloadPause.setVisibility(preload ? View.VISIBLE : View.GONE);
+        mBinding.preloadThreadText.setText(getString(R.string.player_preload_threads_value, PreloadSetting.getPreloadThreads()));
+        mBinding.preloadSizeText.setText(FileUtil.byteCountToDisplaySize(PreloadSetting.getPreloadSizeBytes()));
+        mBinding.preloadTimeText.setText(getString(R.string.player_preload_time_value, PreloadSetting.getPreloadTimeSeconds()));
+        mBinding.preloadAheadText.setText(getPreloadAheadText(PreloadSetting.getPreloadAheadSeconds()));
+        mBinding.preloadPauseText.setText(getPreloadPauseText());
+    }
+
+    private String[] getPreloadThreadItems() {
+        String[] items = new String[PreloadSetting.MAX_THREADS - PreloadSetting.MIN_THREADS + 1];
+        for (int i = 0; i < items.length; i++) items[i] = getString(R.string.player_preload_threads_value, PreloadSetting.MIN_THREADS + i);
+        return items;
+    }
+
+    private String[] getPreloadSizeItems() {
+        String[] items = new String[PreloadSetting.getPreloadSizeOptionCount()];
+        for (int i = 0; i < items.length; i++) items[i] = FileUtil.byteCountToDisplaySize(PreloadSetting.getPreloadSizeMbAt(i) * 1024L * 1024L);
+        return items;
+    }
+
+    private String[] getPreloadTimeItems() {
+        String[] items = new String[getPreloadTimeCount()];
+        for (int i = 0; i < items.length; i++) items[i] = getString(R.string.player_preload_time_value, PreloadSetting.MIN_TIME_SECONDS + i * PreloadSetting.STEP_TIME_SECONDS);
+        return items;
+    }
+
+    private int getPreloadTimeIndex() {
+        return Math.min(Math.max((PreloadSetting.getPreloadTimeSeconds() - PreloadSetting.MIN_TIME_SECONDS) / PreloadSetting.STEP_TIME_SECONDS, 0), getPreloadTimeCount() - 1);
+    }
+
+    private int getPreloadTimeCount() {
+        return (PreloadSetting.MAX_TIME_SECONDS - PreloadSetting.MIN_TIME_SECONDS) / PreloadSetting.STEP_TIME_SECONDS + 1;
+    }
+
+    private String getPreloadAheadText(int seconds) {
+        return seconds == PreloadSetting.WHOLE_MEDIA_AHEAD_SECONDS
+                ? getString(R.string.player_preload_ahead_whole)
+                : getString(R.string.player_preload_ahead_value, seconds / 60);
+    }
+
+    private String getPreloadPauseText() {
+        return getString(switch (PreloadSetting.getPausePreloadPolicy()) {
+            case PreloadSetting.PAUSE_PRELOAD_ALWAYS -> R.string.player_preload_pause_always;
+            default -> R.string.player_preload_pause_wifi;
+        });
+    }
+
+    private void setAutoPlay(View view) {
+        PlayerSetting.putAutoPlay(!PlayerSetting.isAutoPlay());
+        mBinding.autoPlayText.setText(getSwitch(PlayerSetting.isAutoPlay()));
+    }
+
+    private void setAutoChange(View view) {
+        PlayerSetting.putAutoChange(!PlayerSetting.isAutoChange());
+        mBinding.autoChangeText.setText(getSwitch(PlayerSetting.isAutoChange()));
+    }
+
+    private void setRender(View view) {
+        if (PlayerSetting.isTunnel() && PlayerSetting.getRender() == 0) setTunnel(view);
+        int index = (PlayerSetting.getRender() + 1) % render.length;
+        mBinding.renderText.setText(render[index]);
+        PlayerSetting.putRender(index);
+        PlaybackPerformanceSetting.markCustom();
+        setPerformanceText();
+    }
+
+    private void setTunnel(View view) {
+        PlayerSetting.putTunnel(!PlayerSetting.isTunnel());
+        PlaybackPerformanceSetting.markCustom();
+        mBinding.tunnelText.setText(getSwitch(PlayerSetting.isTunnel()));
+        if (PlayerSetting.isTunnel() && PlayerSetting.getRender() == 1) setRender(view);
+        setPerformanceText();
+    }
+
+    private void onPerformance(View view) {
+        PlaybackPerformanceDialog.show(this, this::refreshPerformanceSettings);
+    }
+
+    private void refreshPerformanceSettings() {
+        mBinding.bufferText.setText(String.valueOf(PlayerSetting.getBuffer()));
+        mBinding.bufferBytesText.setText(bufferBytes[PlayerSetting.getBufferBytesOption()]);
+        mBinding.backBufferText.setText(backBuffer[PlayerSetting.getBackBufferOption()]);
+        mBinding.playCacheText.setText(playCache[PlayerSetting.getPlayCacheOption()]);
+        mBinding.renderText.setText(render[PlayerSetting.getRender()]);
+        mBinding.tunnelText.setText(getSwitch(PlayerSetting.isTunnel()));
+        mBinding.aacText.setText(getSwitch(PlayerSetting.isPreferAAC()));
+        mBinding.audioDecodeText.setText(getSwitch(PlayerSetting.isAudioPrefer()));
+        mBinding.audioPassThroughText.setText(getSwitch(PlayerSetting.isAudioPassThrough()));
+        mBinding.videoDecodeText.setText(getSwitch(PlayerSetting.isVideoPrefer()));
+        setPreloadText();
+        setPerformanceText();
+        hidePerformanceRows();
+    }
+
+    private void setPerformanceText() {
+        mBinding.exo4kCompatText.setText(PlaybackPerformanceSetting.getSummary());
+    }
+
+    private void hidePerformanceRows() {
+        mBinding.render.setVisibility(View.GONE);
+        mBinding.buffer.setVisibility(View.GONE);
+        mBinding.bufferBytes.setVisibility(View.GONE);
+        mBinding.backBuffer.setVisibility(View.GONE);
+        mBinding.playCache.setVisibility(View.GONE);
+        mBinding.preload.setVisibility(View.GONE);
+        mBinding.preloadThread.setVisibility(View.GONE);
+        mBinding.preloadSize.setVisibility(View.GONE);
+        mBinding.preloadTime.setVisibility(View.GONE);
+        mBinding.preloadAhead.setVisibility(View.GONE);
+        mBinding.preloadPause.setVisibility(View.GONE);
+        mBinding.tunnel.setVisibility(View.GONE);
+        mBinding.audioDecode.setVisibility(View.GONE);
+        mBinding.audioPassThrough.setVisibility(View.GONE);
+        mBinding.videoDecode.setVisibility(View.GONE);
+        mBinding.aac.setVisibility(View.GONE);
+    }
+
+    private void setCaption(View view) {
+        PlayerSetting.putCaption(!PlayerSetting.isCaption());
+        mBinding.captionText.setText(caption[PlayerSetting.isCaption() ? 1 : 0]);
+    }
+
+    private boolean onCaption(View view) {
+        if (PlayerSetting.isCaption()) startActivity(new Intent(Settings.ACTION_CAPTIONING_SETTINGS));
+        return PlayerSetting.isCaption();
     }
 
     private void setAdblock(View view) {
         Setting.putAdblock(!Setting.isAdblock());
-        mBinding.adblockText.setText(Setting.getSwitch(Setting.isAdblock()));
+        mBinding.adblockText.setText(getSwitch(Setting.isAdblock()));
     }
 
-    private void onPreload(View view) {
-        ((HomeActivity) requireActivity()).change(4);
+    private void onBackground(View view) {
+        ChoiceDialog.showSingle(this, R.string.player_background, background, PlayerSetting.getBackground(), which -> {
+            mBinding.backgroundText.setText(background[which]);
+            PlayerSetting.putBackground(which);
+        });
     }
 
-    private void onOutput(View view) {
-        ((HomeActivity) requireActivity()).change(5);
+    private void setAudioDecode(View view) {
+        PlayerSetting.putAudioPrefer(!PlayerSetting.isAudioPrefer());
+        PlaybackPerformanceSetting.markCustom();
+        mBinding.audioDecodeText.setText(getSwitch(PlayerSetting.isAudioPrefer()));
+        setPerformanceText();
     }
 
-    private void onUa(View view) {
-        UaDialog.show(this);
+    private void setAudioPassThrough(View view) {
+        PlayerSetting.putAudioPassThrough(!PlayerSetting.isAudioPassThrough());
+        PlaybackPerformanceSetting.markCustom();
+        mBinding.audioPassThroughText.setText(getSwitch(PlayerSetting.isAudioPassThrough()));
+        setPerformanceText();
     }
 
-    @Override
-    public void setUa(String ua) {
-        Setting.putUa(ua);
+    private void setVideoDecode(View view) {
+        PlayerSetting.putVideoPrefer(!PlayerSetting.isVideoPrefer());
+        PlaybackPerformanceSetting.markCustom();
+        mBinding.videoDecodeText.setText(getSwitch(PlayerSetting.isVideoPrefer()));
+        setPerformanceText();
     }
 
     @Override

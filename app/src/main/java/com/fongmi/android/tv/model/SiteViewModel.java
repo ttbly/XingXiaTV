@@ -10,75 +10,111 @@ import com.fongmi.android.tv.api.SiteApi;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Site;
-import com.fongmi.android.tv.event.RefreshEvent;
-import com.fongmi.android.tv.utils.Notify;
+import com.fongmi.android.tv.exception.ExtractException;
+import com.fongmi.android.tv.player.karaoke.KaraokeResult;
+import com.fongmi.android.tv.setting.SiteHealthStore;
+import com.fongmi.android.tv.utils.Task;
+import com.google.common.util.concurrent.FluentFuture;
+import com.google.common.util.concurrent.ListenableFuture;
+import com.google.common.util.concurrent.ListeningExecutorService;
+import com.google.common.util.concurrent.MoreExecutors;
 
+import java.util.EnumMap;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 public class SiteViewModel extends ViewModel {
 
     private final MutableLiveData<Result> result;
+    private final MutableLiveData<Result> player;
     private final MutableLiveData<Result> search;
+    private final MutableLiveData<SearchProgress> searchProgress;
     private final MutableLiveData<Result> action;
 
-    private final ViewModelTaskRunner<TaskType> tasks;
-    private final ViewModelSearchRunner searches;
-    private boolean loadingHome;
+    private final Map<TaskType, ListenableFuture<?>> futures;
+    private final Map<TaskType, AtomicInteger> taskIds;
+    private final List<Future<?>> searchFuture;
+    private final ListeningExecutorService playerExecutor;
+    private final AtomicInteger searchEpoch;
+    private KaraokeResult karaokeResult;
+    private int karaokeResultAction;
 
     public SiteViewModel() {
         result = new MutableLiveData<>();
+        player = new MutableLiveData<>();
         search = new MutableLiveData<>();
+        searchProgress = new MutableLiveData<>();
         action = new MutableLiveData<>();
-        tasks = new ViewModelTaskRunner<>(TaskType.class, App::post);
-        searches = new ViewModelSearchRunner();
+        searchEpoch = new AtomicInteger(0);
+        searchFuture = new CopyOnWriteArrayList<>();
+        // Player spiders can share a loopback proxy and may ignore interruption.
+        // Keep resolutions serial so a canceled source fully exits before the next starts.
+        playerExecutor = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor());
+        futures = new EnumMap<>(TaskType.class);
+        taskIds = new EnumMap<>(TaskType.class);
+        for (TaskType type : TaskType.values()) taskIds.put(type, new AtomicInteger(0));
     }
 
     public LiveData<Result> getResult() {
         return result;
     }
 
+    public LiveData<Result> getPlayer() {
+        return player;
+    }
+
     public LiveData<Result> getSearch() {
         return search;
+    }
+
+    public LiveData<SearchProgress> getSearchProgress() {
+        return searchProgress;
     }
 
     public LiveData<Result> getAction() {
         return action;
     }
 
+    public KaraokeResult getKaraokeResult() {
+        return karaokeResult;
+    }
+
+    public int getKaraokeResultAction() {
+        return karaokeResultAction;
+    }
+
+    public void setKaraokeResult(KaraokeResult result, int action) {
+        karaokeResult = result;
+        karaokeResultAction = action;
+    }
+
+    public void clearKaraokeResult() {
+        karaokeResult = null;
+        karaokeResultAction = 0;
+    }
+
     public SiteViewModel init() {
         search.setValue(null);
+        searchProgress.setValue(null);
         result.setValue(null);
+        player.setValue(null);
         action.setValue(null);
         return this;
     }
 
     public void homeContent() {
-        loadingHome = true;
-        loadHomeContent(VodConfig.get().getHome(), false);
-    }
-
-    public void refreshHomeContent(Site site) {
-        if (!site.isEmpty()) loadHomeContent(site, true);
-    }
-
-    private void loadHomeContent(Site site, boolean notifyCategories) {
-        tasks.execute(TaskType.RESULT, Constant.TIMEOUT_VOD, () -> SiteApi.homeContent(site), value -> onHomeContent(site.getKey(), value, notifyCategories), this::handleHomeError);
-    }
-
-    private void onHomeContent(String siteKey, Result value, boolean notifyCategories) {
-        boolean success = value.getCode() == 0;
-        if (!loadingHome && !success) return;
-        loadingHome = false;
-        result.setValue(value);
-        if (notifyCategories && success) RefreshEvent.homeContentLoaded(siteKey, value);
-    }
-
-    private void handleHomeError(Throwable error) {
-        MutableLiveData<Result> output = loadingHome ? result : null;
-        loadingHome = false;
-        handleError(TaskType.RESULT, output, error);
+        execute(TaskType.RESULT, result, () -> SiteApi.homeContent(VodConfig.get().getHome()));
     }
 
     public void categoryContent(String key, String tid, String page, boolean filter, HashMap<String, String> extend) {
@@ -93,43 +129,103 @@ public class SiteViewModel extends ViewModel {
         execute(TaskType.RESULT, result, () -> SiteApi.detailContent(key, id));
     }
 
+    public void playerContent(String key, String flag, String id) {
+        execute(TaskType.PLAYER, player, () -> SiteApi.playerContent(key, flag, id));
+    }
+
     public void searchContent(Site site, String keyword, boolean quick, String page) {
-        execute(TaskType.RESULT, result, new SearchTask(site, keyword, quick, page));
+        long start = System.currentTimeMillis();
+        execute(TaskType.RESULT, result, SearchTask.create(site, keyword, quick, page),
+                result -> SiteHealthStore.recordSearch(site, true, result.getList().size(), System.currentTimeMillis() - start, ""),
+                error -> SiteHealthStore.recordSearch(site, false, 0, System.currentTimeMillis() - start, error.getMessage()));
     }
 
     public void searchContent(List<Site> sites, String keyword, boolean quick) {
-        searches.start(sites, site -> new SearchTask(site, keyword, quick, "1"), search::postValue);
+        int epoch = stopSearch();
+        List<Site> tasks = new ArrayList<>();
+        for (Site site : sites) {
+            if (quick && !site.isQuickSearch()) continue;
+            tasks.add(site);
+        }
+        int total = tasks.size();
+        AtomicInteger completed = new AtomicInteger();
+        searchProgress.postValue(SearchProgress.start(total));
+        for (Site site : tasks) {
+            long start = System.currentTimeMillis();
+            FluentFuture<Result> future = FluentFuture.from(Task.largeExecutor().submit(SearchTask.create(site, keyword, quick))).withTimeout(Constant.TIMEOUT_SEARCH, TimeUnit.MILLISECONDS, Task.scheduler());
+            searchFuture.add(future);
+            future.addCallback(Task.callback(
+                    result -> {
+                        if (searchEpoch.get() != epoch) return;
+                        SiteHealthStore.recordSearch(site, true, result.getList().size(), System.currentTimeMillis() - start, "");
+                        postSearchResult(epoch, result);
+                        postSearchProgress(epoch, completed, total);
+                    },
+                    error -> {
+                        if (searchEpoch.get() != epoch) return;
+                        if (error instanceof CancellationException) return;
+                        SiteHealthStore.recordSearch(site, false, 0, System.currentTimeMillis() - start, error.getMessage());
+                        postSearchProgress(epoch, completed, total);
+                        error.printStackTrace();
+                    }
+            ), MoreExecutors.directExecutor());
+        }
+    }
+
+    private void postSearchResult(int epoch, Result result) {
+        App.post(() -> {
+            if (searchEpoch.get() == epoch) search.setValue(result);
+        });
+    }
+
+    private void postSearchProgress(int epoch, AtomicInteger completed, int total) {
+        if (searchEpoch.get() != epoch) return;
+        searchProgress.postValue(SearchProgress.of(completed.incrementAndGet(), total));
     }
 
     private void execute(TaskType type, MutableLiveData<Result> liveData, Callable<Result> callable) {
-        tasks.execute(type, Constant.TIMEOUT_VOD, callable, liveData::setValue, error -> handleError(type, liveData, error));
+        execute(type, liveData, callable, null, null);
     }
 
-    private void handleError(TaskType type, MutableLiveData<Result> liveData, Throwable error) {
-        String message = Notify.getError(error);
-        if (liveData != null) liveData.setValue(message == null ? Result.empty() : Result.error(message));
-        if (type == TaskType.RESULT && message != null) Notify.show(message);
-        error.printStackTrace();
+    private void execute(TaskType type, MutableLiveData<Result> liveData, Callable<Result> callable, Consumer<Result> onSuccess, Consumer<Throwable> onError) {
+        AtomicInteger taskId = Objects.requireNonNull(taskIds.get(type));
+        int currentId = taskId.incrementAndGet();
+        ListenableFuture<?> old = futures.get(type);
+        if (old != null) old.cancel(true);
+        ListeningExecutorService executor = type == TaskType.PLAYER ? playerExecutor : Task.executor();
+        FluentFuture<Result> future = FluentFuture.from(executor.submit(callable)).withTimeout(Constant.TIMEOUT_VOD, TimeUnit.MILLISECONDS, Task.scheduler());
+        futures.put(type, future);
+        future.addCallback(Task.callback(
+                result -> {
+                    if (taskId.get() != currentId) return;
+                    if (onSuccess != null) onSuccess.accept(result);
+                    liveData.postValue(result);
+                },
+                error -> {
+                    if (taskId.get() != currentId) return;
+                    if (error instanceof CancellationException) return;
+                    if (onError != null) onError.accept(error);
+                    if (error instanceof ExtractException) liveData.postValue(Result.error(error.getMessage()));
+                    else liveData.postValue(Result.empty());
+                    error.printStackTrace();
+                }
+        ), MoreExecutors.directExecutor());
     }
 
-    public void stopSearch() {
-        searches.stop();
+    public int stopSearch() {
+        int epoch = searchEpoch.incrementAndGet();
+        searchFuture.forEach(future -> future.cancel(true));
+        searchFuture.clear();
+        return epoch;
     }
 
     @Override
     protected void onCleared() {
+        super.onCleared();
         stopSearch();
-        tasks.cancelAll();
+        futures.values().forEach(future -> future.cancel(true));
+        playerExecutor.shutdownNow();
     }
 
-    private record SearchTask(Site site, String keyword, boolean quick, String page) implements Callable<Result> {
-
-        @Override
-        public Result call() throws Exception {
-            if (quick && !site.isQuickSearch()) return Result.empty();
-            return SiteApi.searchContent(site, keyword, quick, page);
-        }
-    }
-
-    private enum TaskType {RESULT, ACTION}
+    private enum TaskType {RESULT, PLAYER, ACTION}
 }

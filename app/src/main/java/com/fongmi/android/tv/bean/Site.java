@@ -19,22 +19,27 @@ import com.fongmi.android.tv.gson.HeaderAdapter;
 import com.fongmi.android.tv.utils.UrlUtil;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.net.OkHttp;
-import com.github.catvod.utils.Task;
 import com.github.catvod.utils.Trans;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Entity
 public class Site implements Parcelable {
+
+    private static final Pattern GROUP_PATTERN = Pattern.compile("\\[([^\\]]+)]");
 
     @NonNull
     @PrimaryKey
@@ -44,10 +49,6 @@ public class Site implements Parcelable {
     @Ignore
     @SerializedName("name")
     private String name;
-
-    @Ignore
-    @SerializedName("lang")
-    private String lang;
 
     @Ignore
     @SerializedName("api")
@@ -69,6 +70,22 @@ public class Site implements Parcelable {
     @Ignore
     @SerializedName("playUrl")
     private String playUrl;
+
+    @Ignore
+    @SerializedName(value = "homePage", alternate = {"home_page", "webHome", "web_home"})
+    private String homePage;
+
+    @Ignore
+    @SerializedName("chromeMode")
+    private String chromeMode;
+
+    @Ignore
+    @SerializedName("webHomeChrome")
+    private JsonElement webHomeChrome;
+
+    @Ignore
+    @SerializedName("extensions")
+    private JsonElement extensions;
 
     @Ignore
     @SerializedName("type")
@@ -97,10 +114,6 @@ public class Site implements Parcelable {
     private Integer quickSearch;
 
     @Ignore
-    @SerializedName("danmaku")
-    private Integer danmaku;
-
-    @Ignore
     @SerializedName("categories")
     private List<String> categories;
 
@@ -122,12 +135,15 @@ public class Site implements Parcelable {
     protected Site(Parcel in) {
         this.key = in.readString();
         this.name = in.readString();
-        this.lang = in.readString();
         this.api = in.readString();
         this.ext = in.readString();
         this.jar = in.readString();
         this.click = in.readString();
         this.playUrl = in.readString();
+        this.homePage = in.readString();
+        this.chromeMode = in.readString();
+        String chrome = in.readString();
+        this.webHomeChrome = TextUtils.isEmpty(chrome) ? null : App.gson().fromJson(chrome, JsonElement.class);
         this.type = (Integer) in.readValue(Integer.class.getClassLoader());
         this.indexs = (Integer) in.readValue(Integer.class.getClassLoader());
         this.timeout = (Integer) in.readValue(Integer.class.getClassLoader());
@@ -144,6 +160,7 @@ public class Site implements Parcelable {
             if (site.getJar().isEmpty()) site.setJar(spider);
             site.setApi(UrlUtil.convert(site.getApi()));
             site.setExt(UrlUtil.convert(site.getExt()));
+            site.setHomePage(UrlUtil.convert(site.getHomePage()));
             return site.trans();
         } catch (Exception e) {
             return new Site();
@@ -167,10 +184,6 @@ public class Site implements Parcelable {
 
     public void setKey(@NonNull String key) {
         this.key = key;
-    }
-
-    public String getLang() {
-        return lang == null ? "" : lang;
     }
 
     public String getName() {
@@ -205,6 +218,14 @@ public class Site implements Parcelable {
         this.jar = jar;
     }
 
+    public void setClick(String click) {
+        this.click = click;
+    }
+
+    public void setPlayUrl(String playUrl) {
+        this.playUrl = playUrl;
+    }
+
     public String getClick() {
         return TextUtils.isEmpty(click) ? "" : click;
     }
@@ -213,12 +234,65 @@ public class Site implements Parcelable {
         return TextUtils.isEmpty(playUrl) ? "" : playUrl;
     }
 
+    public String getHomePage() {
+        return TextUtils.isEmpty(homePage) ? "" : homePage;
+    }
+
+    public void setHomePage(String homePage) {
+        this.homePage = homePage;
+    }
+
+    public String getChromeMode() {
+        if (!TextUtils.isEmpty(chromeMode)) return chromeMode.trim();
+        try {
+            JsonObject object = getWebHomeChrome();
+            return object.has("mode") ? object.getAsJsonPrimitive("mode").getAsString().trim() : "";
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    public void setChromeMode(String chromeMode) {
+        this.chromeMode = chromeMode;
+    }
+
+    public JsonObject getWebHomeChrome() {
+        JsonObject object = new JsonObject();
+        try {
+            if (webHomeChrome != null && webHomeChrome.isJsonObject()) object = webHomeChrome.getAsJsonObject().deepCopy();
+            else if (webHomeChrome != null && webHomeChrome.isJsonPrimitive()) object.addProperty("mode", webHomeChrome.getAsString());
+        } catch (Throwable ignored) {
+        }
+        if (!TextUtils.isEmpty(chromeMode) && !object.has("mode")) object.addProperty("mode", chromeMode.trim());
+        return object;
+    }
+
+    public void setWebHomeChrome(JsonElement webHomeChrome) {
+        this.webHomeChrome = webHomeChrome;
+    }
+
+    public JsonElement getExtensions() {
+        return extensions;
+    }
+
+    public void setExtensions(JsonElement extensions) {
+        this.extensions = extensions;
+    }
+
     public Integer getType() {
         return type == null ? 0 : type;
     }
 
+    public void setType(Integer type) {
+        this.type = type;
+    }
+
     public Integer getHide() {
         return hide == null ? 0 : hide;
+    }
+
+    public void setHide(Integer hide) {
+        this.hide = hide;
     }
 
     public Integer getIndexs() {
@@ -241,12 +315,32 @@ public class Site implements Parcelable {
         return quickSearch == null ? 1 : quickSearch;
     }
 
-    public Integer getDanmaku() {
-        return danmaku == null ? 1 : danmaku;
+    public void setQuickSearch(Integer quickSearch) {
+        this.quickSearch = quickSearch;
     }
 
     public List<String> getCategories() {
         return categories == null ? Collections.emptyList() : categories;
+    }
+
+    public List<String> getGroups() {
+        List<String> groups = new ArrayList<>();
+        Matcher matcher = GROUP_PATTERN.matcher(getName());
+        while (matcher.find()) groups.add("[" + matcher.group(1) + "]");
+        return groups;
+    }
+
+    public boolean inGroup(String group) {
+        return TextUtils.isEmpty(group) || getGroups().contains(group.trim());
+    }
+
+    public static List<String> getGroups(List<Site> sites) {
+        LinkedHashSet<String> groups = new LinkedHashSet<>();
+        for (Site site : sites) {
+            if (site == null || site.isHide()) continue;
+            groups.addAll(site.getGroups());
+        }
+        return new ArrayList<>(groups);
     }
 
     public void setCategories(List<String> categories) {
@@ -259,6 +353,10 @@ public class Site implements Parcelable {
 
     public Style getStyle() {
         return style;
+    }
+
+    public void setStyle(Style style) {
+        this.style = style;
     }
 
     public Style getStyle(Style style) {
@@ -315,6 +413,10 @@ public class Site implements Parcelable {
         return getQuickSearch() == 1;
     }
 
+    public boolean hasHomePage() {
+        return !getHomePage().isEmpty();
+    }
+
     public boolean isEmpty() {
         return getKey().isEmpty() && getName().isEmpty();
     }
@@ -353,24 +455,6 @@ public class Site implements Parcelable {
         AppDatabase.get().getSiteDao().insertOrUpdate(this);
     }
 
-    public void saveSettings() {
-        saveSettings(List.of(this));
-    }
-
-    public static void saveSettings(List<Site> items) {
-        List<Site> snapshots = new ArrayList<>(items.size());
-        for (Site item : items) snapshots.add(item.snapshot());
-        Task.executeSerial(() -> AppDatabase.get().getSiteDao().insertOrUpdate(snapshots));
-    }
-
-    private Site snapshot() {
-        Site item = new Site();
-        item.key = key;
-        item.searchable = searchable;
-        item.changeable = changeable;
-        return item;
-    }
-
     @Override
     public boolean equals(@Nullable Object obj) {
         if (this == obj) return true;
@@ -392,12 +476,14 @@ public class Site implements Parcelable {
     public void writeToParcel(Parcel dest, int flags) {
         dest.writeString(this.key);
         dest.writeString(this.name);
-        dest.writeString(this.lang);
         dest.writeString(this.api);
         dest.writeString(this.ext);
         dest.writeString(this.jar);
         dest.writeString(this.click);
         dest.writeString(this.playUrl);
+        dest.writeString(this.homePage);
+        dest.writeString(this.chromeMode);
+        dest.writeString(this.webHomeChrome == null ? "" : this.webHomeChrome.toString());
         dest.writeValue(this.type);
         dest.writeValue(this.indexs);
         dest.writeValue(this.timeout);

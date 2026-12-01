@@ -4,6 +4,8 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@drawable/shape_danmaku_sheet_panel"
+    android:clickable="true"
     android:orientation="vertical">
 
     <androidx.appcompat.widget.LinearLayoutCompat
@@ -17,26 +19,17 @@
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/keyword"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/shape_danmaku_search_keyword"
+            android:background="@drawable/shape_player_child_sheet_input"
             android:hint="@string/search_keyword"
             android:imeOptions="actionSearch"
             android:inputType="textCapWords|textAutoCorrect|textAutoComplete"
             android:maxLength="255"
             android:singleLine="true"
+            android:textColor="@color/white"
+            android:textColorHint="@color/white_60"
             android:textSize="14sp" />
-
-        <com.fongmi.android.tv.ui.custom.DialogActionView
-            android:id="@+id/setting"
-            android:contentDescription="@string/dialog_action_search_settings"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:focusable="true"
-            android:src="@drawable/ic_action_setting" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 
@@ -48,7 +41,7 @@
         android:layout_marginBottom="16dp"
         android:indeterminate="true"
         android:visibility="gone"
-        app:indicatorColor="?attr/colorPrimary"
+        app:indicatorColor="@color/white_90"
         app:indicatorSize="32dp"
         app:trackThickness="2dp"
         tools:visibility="visible" />
@@ -57,9 +50,10 @@
         android:id="@+id/recycler"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:nestedScrollingEnabled="false"
+        android:clickable="true"
         android:clipChildren="false"
         android:clipToPadding="false"
+        android:focusable="true"
         android:overScrollMode="never"
         android:paddingStart="24dp"
         android:paddingEnd="24dp"

@@ -2,6 +2,7 @@ package com.fongmi.android.tv.api.config;
 
 import android.text.TextUtils;
 
+import com.fongmi.android.tv.api.Decoder;
 import com.fongmi.android.tv.api.LiveApi;
 import com.fongmi.android.tv.api.loader.BaseLoader;
 import com.fongmi.android.tv.api.parser.LiveParser;
@@ -15,14 +16,12 @@ import com.fongmi.android.tv.bean.Rule;
 import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.impl.Callback;
+import com.fongmi.android.tv.setting.CustomCspSetting;
 import com.fongmi.android.tv.setting.LiveSetting;
 import com.fongmi.android.tv.utils.UrlUtil;
 import com.github.catvod.bean.Header;
 import com.github.catvod.bean.Proxy;
-import com.github.catvod.utils.Auth;
-import com.github.catvod.utils.Decoder;
 import com.github.catvod.utils.Json;
-import com.github.catvod.utils.UriUtil;
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
@@ -68,6 +67,10 @@ public class LiveConfig extends BaseConfig {
 
     public static boolean isEmpty() {
         return get().getHome().isEmpty();
+    }
+
+    public static boolean hasLoadedLives() {
+        return !get().getLives().isEmpty();
     }
 
     public static boolean hasUrl() {
@@ -116,10 +119,13 @@ public class LiveConfig extends BaseConfig {
 
     @Override
     protected void load(Config config) throws Throwable {
-        Decoder.Content content = Decoder.load(UrlUtil.convert(config.getUrl()), TAG, Auth.Context.NONE);
-        String json = content.text();
+        if (config.isEmpty()) {
+            initLive(config, new JsonObject());
+            return;
+        }
+        String json = Decoder.getJson(UrlUtil.convert(config.getUrl()), TAG);
         if (Json.isObj(json)) checkJson(config, Json.parse(json).getAsJsonObject());
-        else parseText(config, content);
+        else parseText(config, json);
     }
 
     @Override
@@ -144,18 +150,21 @@ public class LiveConfig extends BaseConfig {
         load(new Callback());
     }
 
-    private void parseText(Config config, Decoder.Content content) {
-        Live live = new Live(UriUtil.getName(config.getUrl()), config.getUrl()).sync();
-        live.setAuth(content.successful() ? Auth.capture(config.getUrl(), Map.of(), content.url(), content.authorization()) : null);
+    private void parseText(Config config, String text) {
+        Live live = new Live(UrlUtil.getName(config.getUrl()), config.getUrl()).sync();
         lives = new ArrayList<>(List.of(live));
-        LiveParser.text(live, content.text());
-        setHome(config, live, false);
+        LiveParser.text(live, text);
+        finishLive(config, "");
     }
 
     private void checkJson(Config config, JsonObject object) throws Throwable {
-        if (object.has("msg")) throw new Exception(object.get("msg").getAsString());
-        else if (object.has("urls")) parseDepot(config, object);
-        else parseConfig(config, object);
+        if (object.has("msg")) {
+            throw new Exception(object.get("msg").getAsString());
+        } else if (object.has("urls")) {
+            parseDepot(config, object);
+        } else {
+            parseConfig(config, object);
+        }
     }
 
     private void parseDepot(Config config, JsonObject object) throws Throwable {
@@ -168,6 +177,7 @@ public class LiveConfig extends BaseConfig {
     }
 
     private void parseConfig(Config config, JsonObject object) {
+        CustomCspSetting.inject(object);
         initList(object);
         initLive(config, object);
     }
@@ -188,6 +198,12 @@ public class LiveConfig extends BaseConfig {
         String spider = Json.safeString(object, "spider");
         BaseLoader.get().parseJar(spider, false);
         setLives(Json.safeListElement(object, "lives").stream().map(e -> Live.objectFrom(e, spider)).distinct().collect(Collectors.toCollection(ArrayList::new)));
+        finishLive(config, spider);
+    }
+
+    private void finishLive(Config config, String spider) {
+        CustomCspSetting.inject(getLives(), spider);
+        getLives().removeIf(Live::isEmpty);
         Map<String, Live> items = Live.findAll().stream().collect(Collectors.toMap(Live::getName, Function.identity()));
         getLives().forEach(live -> live.sync(items.get(live.getName())));
         setHome(config, getLives().isEmpty() ? new Live() : getLives().stream().filter(item -> item.getName().equals(config.getHome())).findFirst().orElse(getLives().get(0)), false);
