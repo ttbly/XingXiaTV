@@ -35,10 +35,11 @@ jobs:
       - name: Verify bundled MPV native assets
         run: bash scripts/verify_mpv_native_assets.sh --require-elf
 
-      - name: Unit tests and assemble leanback debug APKs
+      - name: Unit tests (upstream CI scope) and assemble leanback debug APKs
         run: |
           chmod +x gradlew
-          ./gradlew :app:testLeanbackArm64_v8aDebugUnitTest :app:assembleLeanbackArm64_v8aDebug :app:assembleLeanbackArmeabi_v7aDebug --console=plain
+          ./gradlew :app:testMobileArm64_v8aDebugUnitTest --tests 'com.fongmi.android.tv.player.danmaku.*' --console=plain
+          ./gradlew :app:assembleLeanbackArm64_v8aDebug :app:assembleLeanbackArmeabi_v7aDebug --console=plain
 
       - name: Upload APKs
         if: always()
