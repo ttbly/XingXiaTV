@@ -25,14 +25,15 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
 
-      - name: Write local.properties (required by upstream build scripts)
+      - name: Write local.properties and CI signing keystore
         run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/xingxia.jks" -alias xingxia -keyalg RSA -keysize 2048 -validity 3650 -storepass xingxia -keypass xingxia -dname "CN=XingXiaTV, OU=CI, O=XingXiaTV"
           cat > local.properties <<EOF
           sdk.dir=$ANDROID_HOME
-          storeFile=/tmp/unused.keystore
-          keyAlias=unused
-          storePassword=unused
-          keyPassword=unused
+          storeFile=$RUNNER_TEMP/xingxia.jks
+          keyAlias=xingxia
+          storePassword=xingxia
+          keyPassword=xingxia
           EOF
 
       - name: Unit tests and assemble leanback debug APK

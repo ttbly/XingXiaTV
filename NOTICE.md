@@ -30,3 +30,8 @@ GPL-3.0 第 13 条允许与 AGPL-3.0 作品合并；合并后的整体以 AGPL-3
 
 随底座引入的第三方库（Media3/ExoPlayer、OkHttp、Gson、Glide、NanoHTTPD、QuickJS、
 Chaquopy、mpv 等）各自遵循其原始许可证，清单以各库的官方发布为准。
+
+其中 app/libs 下的 lib-*.aar 为 FongMi 定制版 Media3（含 mpvplayer、ffmpeg 解码器等）
+的预编译产物：FongMi/TV 上游仓库以 .gitignore 排除了这些文件，其公开重建仓库
+kukuqi666/TVboxOSC 将其完整收录，本项目自该仓库取回同一批文件以保证可复现构建。
+Media3 本体遵循 Apache-2.0，FongMi 的定制部分随本项目遵循 AGPL-3.0。
