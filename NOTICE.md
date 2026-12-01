@@ -14,7 +14,8 @@
   （全文见 `LICENSE`）。本项目移植其以下技术实现（保留原文件版权头）：
   - `util/hls/PlaylistFilter`、`util/hls/HlsAdRules`（HLS 强证据去插播广告）及其单元测试
   - `util/SiteQualityStore`、`util/WorkExclusionStore`、`util/EpisodeMatcher`（本机质量统计与错配排除）
-  - `util/StreamProbe` 等探源优选相关实现（按移植进度逐步引入，以源码文件头为准）
+  - `util/SourceRanker`、`util/EpisodeMatcher`、`util/media/VideoQuality`（质量排序基础，已移植）
+  - `util/StreamProbe` 等探源优选相关实现（第二期引入，以源码文件头为准）
 
 - **CatVodTVOfficial/TVBoxOSC** — https://github.com/CatVodTVOfficial/TVBoxOSC
   与 **takagen99/Box** — https://github.com/takagen99/Box
