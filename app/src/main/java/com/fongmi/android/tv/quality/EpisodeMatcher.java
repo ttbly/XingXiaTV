@@ -88,7 +88,7 @@ public final class EpisodeMatcher {
     private static final Pattern TITLE_SEASON_EN = Pattern.compile(
             "(?i)(?:\\bseason\\s*(\\d{1,2})\\b|\\bs(\\d{1,2})\\b(?!e\\d))");
     private static final Pattern TITLE_TRAILING_SEASON = Pattern.compile(
-            "\\s+(\\d{1,2})$");
+            "(?:\\s+|(?<=[\\u4E00-\\u9FA5]))(\\d{1,2})$");
     private static final Pattern TITLE_DUBBED = Pattern.compile(
             "(?i)(国语版|粤语版|国粤双语|国语|粤语|普通话版)");
     private static final Pattern TITLE_SUFFIX_NOISE = Pattern.compile(
